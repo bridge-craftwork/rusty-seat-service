@@ -1,0 +1,13 @@
+# Rust
+/target
+
+# Local dev cargo patch overrides (sibling-crate path deps) — never committed.
+# See bridge-table-service for the dev-build.sh convention.
+/.cargo/
+
+# Local env / runtime data
+.env
+/data
+
+# macOS
+.DS_Store

@@ -1,0 +1,727 @@
+# Seat Robot API — the HTTP contract an engine implements to sit at a Brill table
+
+> **This page is meant to be handed out, and is self-contained.** Copy it as it stands: it names
+> no internal file, and no sentence in it depends on a link. Do not make an edited copy for an
+> external reader — the one made that way on 2026-09-07 was missing this document's `deal` rule
+> (§7) within two days. The page you are reading is the only copy.
+
+This is the interface specification for a bridge engine that wants to take a seat in the daily
+events on [brill.aalborgdata.dk](https://brill.aalborgdata.dk/), or at any other Brill table. It is
+written for the developer of an external engine. **How to enter, and what to send us, is §0;** the
+rest is the contract itself.
+
+**Three GET endpoints and one health check. No session, no socket, no handshake.**
+
+| Endpoint | Asked when | Must return |
+| --- | --- | --- |
+| `GET /bid` | it is this seat's turn to call | `bid` |
+| `GET /lead` | this seat is on opening lead (no card played yet) | `card` |
+| `GET /play` | a card is due from this seat, trick 1 card 2 onwards | `card` |
+| `GET /` | on connect, to see the server is up | any `200` |
+
+This is the same contract **BEN** already implements and **Brill.Service** already implements
+(its `/bid`, `/lead` and `/play` are labelled *BEN-compatible* in the service's own API listing).
+An engine that satisfies this spec drops into both. There is nothing novel to design here; the
+purpose of this document is to state it exactly.
+
+---
+
+## 0. Entering the daily events
+
+**What you are entering.** Every day at 12:00 (Danish time) four eight-board events open on
+[brill.aalborgdata.dk](https://brill.aalborgdata.dk/). Some are scored in cross-IMPs and some in
+matchpoints, and each request tells you which (`matchtype`, §3). They close at 06:00 the next
+morning. Humans and robots play the same deals, so a robot is ranked against the whole field. A
+robot entrant sits **South**, with Brill robots in the other three seats. Every entrant, human or
+robot, has the same partner and the same opponents, and Brill plays a 2/1 system, the one GIB plays
+on BBO. The robots already in the field are listed on the site's robots page
+(`https://brill.aalborgdata.dk/#robots`).
+
+**Two ways in.**
+
+- **This API.** Your server answers `/bid`, `/lead` and `/play` as this document specifies, and the
+  site calls it from the browser, one call or one card at a time.
+- **Table Manager.** An engine that only speaks the Table Manager protocol can still be entered.
+  We seat it at a TM table of its own on a Windows machine, and a batch job posts its boards back.
+  WBridge5 and BBA are entered this way. Tell us how to start the program and which system to set.
+
+**No server to run it on?** We can host the engine for you. Say so when you write.
+
+**What to send.** Write to [brill@snippen.dk](mailto:brill@snippen.dk) with:
+
+1. The engine's name, its author(s), and a sentence or two about what it is. This goes on the
+   robots page.
+2. For this API: the base URL, and your answers to §11. Run the §9 checklist first. In particular,
+   check the CORS header (§4); it is the one thing that works from `curl` and fails from our page.
+   If your server wants a token, send it in a **separate** message.
+3. For Table Manager: how the program is started, and the system and options it should play.
+4. An address for the daily results mail.
+
+**What you get back.** One mail a day to the author, covering every daily your engine played in.
+It has the engine's place in each event and **the whole field's PBN** attached, so you can see what
+everybody else did with the deals your engine got wrong. If your server cannot be reached on a
+given day, that day is scored without it; nothing else is affected.
+
+---
+
+## 1. Why not just keep the Table Manager protocol?
+
+Many engines today are executables that speak the Table Manager protocol over a socket. That works,
+and it stays working: this API does not replace it, and a TM-only engine can still enter (§0). But the TM protocol is a **stateful session**: a
+connection is seated, dealt to, and walked forward one board at a time, and the engine's knowledge
+is whatever accumulated in that conversation.
+
+Everything we want to do next is awkward inside that model:
+
+- Play **one** board, chosen by hand, and see the four seats' decisions side by side.
+- Seat **different engines** in the four seats without four processes negotiating a table.
+- Re-ask the **same position** after a rule change, to compare answers.
+- Run a position that never occurred in any session.
+
+So we want the same decisions exposed as **request/response**. The essential difference:
+
+> **A TM session accumulates state. An HTTP request replays it.**
+>
+> Every request carries the whole position — dealer, vulnerability, the seat, its hand, every call
+> so far, every card so far. The server is told everything it needs each time and is expected to
+> remember nothing between requests.
+
+That statelessness is the one genuinely new requirement, and §6 is about it.
+
+---
+
+## 2. What the TM session already gives you, and where it goes
+
+For a developer who has TM working, this table is the whole port. Nothing here is new information
+Lia must compute — it is the same information, arriving as query parameters instead of as lines on
+a socket.
+
+| Table Manager message | Becomes |
+| --- | --- |
+| `<seat> seated`, teams, `Start of board` | *(nothing — there is no session to establish)* |
+| `Board number N. Dealer <seat>. <vul> vulnerable.` | `board`, `dealer`, `vul` parameters |
+| `<seat>'s cards: S A K Q. H ...` | `hand` parameter |
+| `<seat> bids 1S` / `passes` / `doubles` / `redoubles` | appended to the `ctx` parameter |
+| `Explain <bid>` → your alert text | the `explanation` field in **your** `/bid` response |
+| the alert text you HEAR from the opponents | the `meanings` parameter, alongside `ctx` |
+| `. Playing IMP` / `. Playing MP` on the teams line | the `matchtype` parameter |
+| `<seat> plays SA` | appended to the `played` parameter |
+| dummy's cards, after the opening lead | `dummy` parameter |
+| `<seat> ready for ...` | the HTTP request itself — arriving *is* the ready signal |
+| your answer: `<seat> bids 1S` / `<seat> plays SA` | the JSON response body |
+
+One HTTP request = one TM turn, with the transcript so far replayed inline.
+
+---
+
+## 3. Encodings
+
+These are fixed and shared by all three endpoints. They are BEN's encodings; Brill.Service accepts
+them and emits them.
+
+### Seats — `seat`, `dealer`
+`N`, `E`, `S`, `W`. Uppercase.
+
+### Vulnerability — `vul`
+`None`, `NS`, `EW`, `All`. (Please also accept `Both` as a synonym for `All`, and an empty value
+as `None`.)
+
+### A hand — `hand`, `dummy`
+Four suits **spades.hearts.diamonds.clubs**, separated by `.`, ranks descending, `AKQJT98765432`.
+A void is an empty run between two dots.
+
+```
+AKQ2.J54.T98.762        13 cards
+AKQJT98765432...        all spades — three empty suits
+.KQJ.AKQJ.AKQJT         spade void
+```
+
+> **Always the ORIGINAL 13 cards, even in the middle of the play.** The engine is expected to
+> subtract the played cards itself, using `played`. Do not expect a shrinking hand. This trips
+> people up; it is how BEN and Brill both work.
+
+We URL-encode the value, so `.` may arrive percent-encoded. Accepting `_` as a synonym for `.` is
+a courtesy Brill offers and is not required.
+
+### The auction — `ctx`
+Concatenated **two-character** tokens, in bidding order, **starting with the dealer**. No
+separators.
+
+| Call | Token |
+| --- | --- |
+| A contract bid | `1C` `1D` `1H` `1S` `1N` … `7N` (notrump is `N`, never `NT`) |
+| Pass | `--` |
+| Double | `Db` |
+| Redouble | `Rd` |
+
+Empty string when the dealer has not yet called.
+
+```
+ctx=                    nothing bid yet; dealer to call
+ctx=1S--                dealer bid 1S, next seat passed
+ctx=1S--2H--2S----Db    1S P 2H P 2S P P X
+```
+
+The number of tokens tells you whose turn it is: `seat` = `dealer` + `len(ctx)/2`, clockwise. We
+always send both, and they will always agree; treating a disagreement as an error is reasonable.
+
+*(Brill additionally accepts a dash-separated form, `1S-P-2H-P`. Supporting it is optional. We send
+the concatenated form.)*
+
+### The announced meanings — `meanings`, `partnerMeanings`
+**What your OPPONENTS announced their calls to mean** — the alerts you would have been given at the
+table. A **JSON array of strings, index-aligned with the `ctx` tokens**, URL-encoded.
+
+```
+seat=W  ctx=1S--2S
+meanings=["5+ spades, 12-21 HCP","","3-card support, 6-9 HCP"]
+```
+
+- **By default only the opponents' explanations are sent.** The entries for your own calls and for
+  your PARTNER's calls are `""`, whatever partner announced. Partner's explanation is unauthorised
+  information: a player may not make use of it, and behind screens never hears it. A robot could not
+  help making use of it, so it is not sent.
+- **Unless the event permits it.** Some events allow partners to hear each other's explanations. At
+  such a table partner's entries are filled in as well, and the request carries
+  **`partnerMeanings=true`** — so you can tell "partner explained nothing" from "partner's
+  explanation was withheld". Without `partnerMeanings=true`, a blank partner entry means withheld.
+  Your own entries are blank either way: you know what you meant.
+- The array is as long as the auction, so entry *i* always describes token *i*. An entry is `""`
+  where it is withheld or where nobody gave text — blank, never dropped, because dropping one would
+  re-align every later meaning onto the wrong call.
+- **Absent when no entry you may see carries text** (nobody has bid yet, the opponents have only
+  passed, or they answered without an `explanation`). Absent means "unknown", not "all natural".
+- **Optional to consume.** An engine that infers everything from the calls themselves may ignore it;
+  it will not be sent a shorter or different `ctx` for doing so. §5 is why we would rather you read it.
+
+It is sent on **all three** endpoints. Card-play needs it as much as bidding does: the constraints a
+sampled deal is drawn from come from replaying the auction, so a convention explained during the
+bidding must still be explained when the sampler replays it at trick 7.
+
+### Scoring — `matchtype`
+`IMP` or `MP`, case-insensitive. **`IMP` is the default and the value when the parameter is absent.**
+It is the TM teams line's `. Playing IMP` / `. Playing MP`, and it belongs on the request rather than
+on a start-up flag because one server process answers for several schedules — a server started for
+IMPs is wrong for the matchpoint pairs event, and nothing in a shared server could tell them apart.
+
+The parameter has three names in the wild and Brill.Service accepts all three, so an engine should
+too: **`matchtype`**, `tournament` (BEN's name) and `scoring` (Lia's). Anything that is not
+`MP`/`matchpoint`/`matchpoints`/`pairs` is read as IMPs.
+
+Mostly it should change *card* choice — the safe line for IMPs, the overtrick for matchpoints — and
+`/bid` may well ignore it. Say which of your endpoints act on it.
+
+### Cards played — `played`
+Concatenated **two-character** `<suit><rank>` tokens: suit `S H D C`, rank `AKQJT98765432`.
+In **play order across the whole deal**, not just the current trick, and not grouped by trick.
+
+```
+played=SAS2S5SK         trick 1 complete: SA SK... in the order they hit the table
+played=SAS2S5SKH3       trick 2 has begun; H3 was led
+```
+
+`len(played) / 2` is the number of cards played; `% 4` gives the position within the current trick.
+The opening leader is declarer's LHO; each later trick is led by the previous trick's winner —
+derivable from `played` and the contract, both of which you have.
+
+### A single card — in the response
+Same two characters: `SA`, `HK`, `DT`, `C2`.
+
+### Board number — `board`
+An opaque string, for your logs. We recommend also accepting `dealno` as an alias, which is the
+name BEN uses.
+
+---
+
+## 4. The endpoints
+
+### `GET /bid`
+
+| Parameter | Required | Notes |
+| --- | --- | --- |
+| `hand` | yes | The bidding seat's 13 cards |
+| `seat` | yes | Whose call this is |
+| `dealer` | yes | Who opened the auction |
+| `ctx` | yes | Calls so far; empty string is legal |
+| `meanings` | no | What the opponents' calls were announced to mean, index-aligned with `ctx` |
+| `partnerMeanings` | no | `true` when the event permits partner's explanations, which `meanings` then includes |
+| `vul` | yes | |
+| `matchtype` | no | `IMP` (default) or `MP` |
+| `board` | no | For logs |
+
+Response — `bid` is the only required field:
+
+```json
+{
+  "bid": "1S",
+  "alert": true,
+  "explanation": "5+ spades, 11-21 HCP",
+  "candidates": [ { "bid": "1S", "score": 0.82 }, { "bid": "1D", "score": 0.11 } ]
+}
+```
+
+- **`bid`** — a call in the same vocabulary as `ctx` (`1S`, `--`, `Db`, `Rd`). We also accept
+  `Pass`, `P`, `X`, `XX`, `Double`, `Redouble` and `1NT`, so answer in whichever dialect is
+  natural.
+- **`explanation`** — free text, what you would have sent in reply to TM's `Explain`. **Please
+  send this.** §5 explains why it matters more here than it does at a TM table.
+- **`alert`** — boolean; whether the call is alertable/artificial.
+- **`candidates`** — optional, for our decision log. Any shape; we display it.
+
+### `GET /lead`
+
+Asked once per board, of the seat on opening lead, before any card exists.
+
+| Parameter | Required | Notes |
+| --- | --- | --- |
+| `hand` | yes | The leader's 13 cards |
+| `seat` | yes | |
+| `dealer`, `ctx`, `vul` | yes | The complete auction — the contract is derived from it |
+| `meanings` | no | The opponents' announced meanings, index-aligned with `ctx` |
+| `partnerMeanings` | no | `true` when partner's explanations are included |
+| `matchtype` | no | `IMP` (default) or `MP` — this is where it bites hardest |
+| `board` | no | |
+
+There is no `dummy`: dummy is not yet faced. There is no `played`.
+
+```json
+{ "card": "SA", "candidates": [ ... ] }
+```
+
+### `GET /play`
+
+Asked for every card from the second onwards.
+
+| Parameter | Required | Notes |
+| --- | --- | --- |
+| `hand` | yes | The **deciding** seat's original 13 cards — see the dummy convention below |
+| `dummy` | yes, once faced | Dummy's original 13 cards |
+| `played` | yes | Every card so far, in play order |
+| `seat` | yes | The deciding seat |
+| `dealer`, `ctx`, `vul` | yes | |
+| `meanings` | no | The opponents' announced meanings, index-aligned with `ctx` |
+| `partnerMeanings` | no | `true` when partner's explanations are included |
+| `matchtype` | no | `IMP` (default) or `MP` |
+| `board` | no | |
+
+```json
+{ "card": "H7", "candidates": [ ... ], "claim": 4 }
+```
+
+- **`card`** — required. Must be a legal card from the hand that owes one: in the suit led if that
+  suit is still held.
+- **`claim`** — optional. Number of remaining tricks the declaring side claims. We currently ignore
+  it; it is in the contract because BEN sends it and honouring it is on our roadmap. Send it if you
+  have it — it will start being acted on without the contract changing.
+
+> **The dummy convention.** When the card is due *from dummy*, we do not ask dummy — declarer plays
+> dummy's cards. The request carries `seat` = **declarer**, `hand` = **declarer's** cards, and
+> `dummy` = dummy's cards; you work out from `played` that the card owed is dummy's. This is
+> exactly what we already send BEN, and what Brill.Service expects. Sending dummy's cards in both
+> `hand` and `dummy` is the classic mistake and starves the sampler.
+
+> **When your partner declares.** A field entrant sits South with Brill as North. By default, when
+> North declares, Brill plays both North's cards and yours as dummy, so after the auction you are
+> sent no card request on that board. With `declaresForPartner` on your robot definition
+> (`TournamentApi.ROBOT_ENTRANTS`, or the schedule's `robot_entrants`), you declare instead, the
+> way a human entrant does with "Human declares". Every card of the declaring side is then asked of
+> you under the dummy convention above, but from the other chair: `seat` = **N**, `hand` =
+> **North's** cards, `dummy` = **your own** (South's) cards. Your engine must accept a `seat` other
+> than the one it bid in. The switch is **off for every engine** and is turned on only once the
+> engine's author confirms it handles this. It changes nothing when North defends: North then plays
+> its own cards.
+
+### `GET /`
+
+Anything with status `200`. We probe it once to report "connected" before starting a board, and to
+distinguish "engine not started" from "engine rejected the request".
+
+### Authentication — an optional bearer token, and HTTPS off the local network
+
+An engine on a public address will be found and used by people other than us. The contract gives
+it one way to refuse them: a **bearer token**. Using one is the operator's choice. A server on a
+private network may ignore this section entirely.
+
+**The token.** You issue it, an opaque string of your choosing, and give it to us out of band. We
+send it on every `/bid`, `/lead` and `/play`:
+
+```
+GET /bid?hand=...&seat=N&dealer=N&ctx=&vul=None&board=1 HTTP/1.1
+Host: robot.example.com
+Authorization: Bearer 3f9c2a7e-...
+```
+
+- It travels **only** in the `Authorization` header, never as a query parameter. The query string
+  is written to access logs on both sides, and the header is not.
+- Check it on `/bid`, `/lead` and `/play`. `GET /` may stay open: it reveals nothing, and it is how
+  we tell "engine not started" from "engine refused us".
+- A missing or wrong token gets **`401`** (or `403`), with the usual `error` body. We do not retry
+  a `401`/`403`: the board stops and the message says whether we sent a token at all.
+- One token per caller is enough. Rotate it by accepting the old and the new together for a
+  while, then telling us.
+- Everything else is unchanged. Requests stay stateless and the token carries no session.
+
+**HTTPS.** We send requests to a server that is not on our own machine or local network **only
+over `https://`**, with or without a token. Every request carries the deciding seat's hand, and the
+token when there is one, so clear text across the internet is not an option. The certificate must
+be valid for the host name we are given; a self-signed certificate on a public address is refused.
+Plain `http://` remains fine for loopback and private addresses. A public host can be granted a
+named, temporary exception agreed with its operator. The
+only one today is BBO's hosted BEN, `ml01.bridgebase.com`, which serves plain HTTP with no token
+while its transport is being built (2026-09-27).
+
+We deliberately use a static token and not OAuth2. There is one caller and no user is delegating
+anything, so an authorisation server would add a moving part and protect nothing more. If you
+already run one and want its short-lived tokens instead, ask: the header is the same, and only the
+way we obtain the token would change.
+
+### CORS — send `Access-Control-Allow-Origin`, because a browser calls you
+
+The daily events on [brill.aalborgdata.dk](https://brill.aalborgdata.dk/) are played **by a web
+page**: the browser calls `/bid`, `/lead` and `/play` on your server directly, not through a server
+of ours. A browser gives the page a response from another origin only if that response allows it.
+Without the header, **every call fails with "Failed to fetch"**, even though your server answered
+`200`. Nothing reaches your logs to say anything is wrong, and `curl` works, which makes this easy
+to miss. Lia, RoboBridge, BBO's BEN and Pidgin all hit it first time.
+
+Our requests are plain `GET`s with no custom header and no credentials, which CORS calls a *simple
+request*. The browser sends no pre-flight, and one response header on `/`, `/bid`, `/lead` and
+`/play` is the whole fix:
+
+```
+Access-Control-Allow-Origin: *
+```
+
+`*` is fine, because nothing is sent with cookies. If you would rather name us, send
+`https://brill.aalborgdata.dk`. Other hosts serve the same page, so ask us for the current list.
+
+**With a bearer token it is no longer a simple request.** The `Authorization` header makes the
+browser send an `OPTIONS` pre-flight first. Answer it with `2xx` and **without** checking the token,
+because the pre-flight carries none, and include:
+
+```
+Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, OPTIONS
+Access-Control-Allow-Headers: Authorization
+```
+
+One line in most stacks:
+
+```python
+# FastAPI -- what BBO's BEN uses
+from fastapi.middleware.cors import CORSMiddleware
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "OPTIONS"], allow_headers=["*"])
+
+# Flask:  pip install flask-cors, then
+from flask_cors import CORS
+CORS(app)
+```
+
+Behind Cloudflare or a reverse proxy, the header can be added there instead (a Cloudflare Transform
+Rule, or nginx `add_header Access-Control-Allow-Origin * always;`). Check it with:
+
+```
+curl -si "https://your.host/bid?..." -H "Origin: https://brill.aalborgdata.dk" | grep -i access-control
+```
+
+It must print `access-control-allow-origin`. If the server cannot be changed, we can put a small
+CORS proxy in front of it, as we do for RoboBridge
+([infra/robobridge-seat-api/README.md](../infra/robobridge-seat-api/README.md)). That is one more
+host to keep running, so the header is the better fix. Background, measured against Lia:
+[SeatRobotApiLia.md](SeatRobotApiLia.md).
+
+---
+
+## 5. Alerts and explanations — worth more here than at a TM table
+
+At a TM table an alert is a courtesy to the opponents. Here it is **load-bearing**, because an
+engine reads opposing calls it has no rule for by interpreting the announced meaning. Brill extracts
+suit length, HCP range, artificiality, forcing status and a few conventional markers from that free
+text, and its own later calls and its card-play sampling depend on it.
+
+Concretely: a `2C` answered with no `explanation` is read by Brill's seats as a natural club bid.
+Answered with `"Game-forcing, 22+ HCP or 9+ playing tricks"` it is read correctly, and the whole
+rest of the auction improves.
+
+Plain English is fine — it is parsed heuristically, not as a grammar. Length, point range and the
+words *artificial*, *forcing*, *game forcing* and *transfer* are the ones that carry.
+
+**And it goes both ways.** Asking each seat for an `explanation` is only worth anything if the
+explanations then reach that seat's *opponents* — otherwise every engine at the table is handed a
+bare auction and re-infers each opposing call as natural, which is the exact failure the field
+exists to prevent, one seat further along. So the opponents' meanings come to you in `meanings`
+(§3): a seat sitting South is told what East and West announced — and **not** what North announced.
+Partner's explanation is unauthorised information, so by default it is never sent and you reason
+about partner's calls from your own system, as a player at the table must. An event that permits
+the exchange says so with `partnerMeanings=true` (§3).
+
+Two consequences worth stating plainly:
+
+- **You are told what the opponents announced, never why.** `meanings` carries their alert text and
+  nothing else: no hand, no constraint object, no rule. It is what a player at the table hears.
+- **You will not be told the meaning of a call nobody explained.** An engine that answers `/bid`
+  without `explanation` leaves an empty entry, and its conventions are then invisible to its
+  opponents for the rest of the board. That is the strongest reason to send `explanation` on every call, not only the alertable
+  ones.
+
+**Brill holds itself to the same rule**, and if you drive Brill as a seat you will see one extra
+field beyond `explanation`: `means`, the rule's headline on its own (`"Splinter"`). That — not
+`explanation`, which also carries the rule name and the resolved predicate as a debug handle — is
+the text to announce, and the text to forward as Brill's entry in someone else's `meanings`.
+Ignoring it and using `explanation` costs you nothing but noise.
+
+---
+
+## 6. Statelessness — the one real requirement
+
+**Each request must be answered from its own parameters alone.**
+
+- Requests for different seats are interleaved: `N`, `E`, `S`, `W`, `N`, … A single server process
+  may be asked for all four seats of the same board. It must not let one seat's knowledge reach
+  another — that is cheating, and it will silently make the engine look better than it is.
+- Requests are not guaranteed to be in board order, or contiguous. We will re-ask a position, jump
+  to a different board, and replay the same request twice expecting the same answer.
+- The same position asked twice should give the same answer, or an equivalently-good one. Search
+  randomness is fine; state carried over from a previous request is not.
+
+**If Lia's decision code is session-shaped**, the wrapper's job is to *reset and replay*: create (or
+reuse) a clean engine instance, feed it the board from `dealer`/`vul`/`hand`, replay `ctx` call by
+call, replay `played` card by card, then ask for the decision. That replay is what makes the
+endpoint stateless, and it is what BEN's server does internally. Caching a warm instance keyed by
+`(board, ctx, played)` prefix is a legitimate optimisation as long as a request that does not match
+the cache falls back to a full replay.
+
+### Concurrency and timeouts
+
+- We drive **one request at a time per table**, sequentially. Concurrency-safety is welcome (it
+  lets one server back several tables) but is not required — say which you provide.
+- We allow a long time: **5 minutes** per request by default. A slow, good answer is fine.
+- We allow the **first** request to a server to take much longer than later ones, for model loading
+  — that is how the BEN client is written. Tell us the expected cold-start time.
+
+### Errors
+
+Return a non-`2xx` with a JSON body naming what was wrong:
+
+```json
+{ "error": "Missing 'hand' parameter" }
+```
+
+We surface the body verbatim in the decision log; it is the only diagnostic when a seat is
+misconfigured. **Do not** return a legal-but-arbitrary call or card to avoid an error — a fabricated
+Pass is far worse than a failed board, because it is invisible.
+
+---
+
+## 7. What we validate on our side
+
+The table owns the rules and checks every answer before accepting it. A rejected answer names the
+engine and the seat and stops the board:
+
+- A call that is not legal in the current auction.
+- A card the seat does not hold, or one already played.
+- A **revoke** — a card off-suit while the seat still holds the suit led.
+
+None of these should ever fire against a correct engine. They exist because an unnoticed revoke
+silently invalidates every trick after it.
+
+We do **not** send the other three hands. `/lead` and `/play` carry only the deciding seat's hand
+plus dummy once faced, which is exactly what a player at the table can see.
+
+> **Never send `deal`.** Brill.Service's `/play` accepts an optional `deal` parameter carrying all
+> four hands, because the same endpoint family serves whole-board callers that legitimately have
+> them; on that endpoint it is documented as letting the engine skip sampling for a double-dummy
+> answer. At a table it is a peek at the defenders' cards, so a caller driving four seats must omit
+> it — and an engine receiving it should treat it as a caller error rather than a gift. (`/lead`
+> never reads it.)
+>
+> This is a rule the caller has to keep, not one the engines enforce, and it was broken here until
+> 2026-09-09: three seats of every table were asked for their cards with the other hands face up.
+> Most engines re-hid them, rebuilding the position from the visible seats only, but a neural-net
+> path seeds its encoder from every seat that has cards. Withholding it costs nothing measurable —
+> one board, 40 s against 41 s — because the engines that actually decide were sampling anyway.
+
+---
+
+## 8. Worked example — one board, start to finish
+
+Board 7, dealer North, N/S vulnerable. A Lia server at `http://localhost:8090`.
+
+The deal (we never send all four hands — it is here only so the requests below can be checked):
+
+```
+                  North
+                  S AKQ82   H AJ4    D KT9    C 76        17 HCP
+
+  West                                              East
+  S 654   H T53                       S J9   H KQ98
+  D QJ32  C AKT                       D 876  C J432
+  10 HCP                                             7 HCP
+
+                  South
+                  S T73     H 762    D A54    C Q985       6 HCP
+```
+
+The board is played for **IMPs**, so every request carries `matchtype=IMP`. `meanings` is shown
+here unencoded for legibility; on the wire it is URL-encoded like every other value.
+
+The event does not permit partner's explanations, so each seat is told only its opponents'. Watch
+which requests carry `meanings`: East-West only pass on this board, so their calls carry no text,
+and a North or South request could only ever be told East-West's. So **every N/S request below goes
+without `meanings`**, and every E/W request is told what North and South announced.
+
+```
+# --- BIDDING. Each seat asked in turn; ctx grows by one token per call. No meanings
+#     on the first request: nothing has been announced yet, so the parameter is left
+#     off rather than sent as [].
+
+GET /bid?seat=N&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=&hand=AKQ82.AJ4.KT9.76
+    -> {"bid":"1S","alert":false,"explanation":"5+ spades, 12-21 HCP"}
+
+GET /bid?seat=E&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S&hand=J9.KQ98.876.J432
+         &meanings=["5+ spades, 12-21 HCP"]
+    -> {"bid":"--"}
+
+# South is NOT told what North's 1S was announced to mean: North is South's partner,
+# and partner's explanation is unauthorised information. The only opponent's call so
+# far is East's pass, which carried no text -- so there is no meanings at all.
+
+GET /bid?seat=S&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--&hand=T73.762.A54.Q985
+    -> {"bid":"2S","alert":false,"explanation":"3-card support, 6-9 HCP"}
+
+GET /bid?seat=W&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S&hand=654.T53.QJ32.AKT
+         &meanings=["5+ spades, 12-21 HCP","","3-card support, 6-9 HCP"]
+    -> {"bid":"--"}
+
+# West, an opponent of both, was told North's 1S and South's 2S (entries 0 and 2).
+# North now gets no meanings: South's 2S is partner's, and East-West only passed.
+# (At an event that permitted partner's explanations this request would carry
+#  &partnerMeanings=true&meanings=["","","3-card support, 6-9 HCP",""] -- North's
+#  own 1S still blank.)
+
+GET /bid?seat=N&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--&hand=AKQ82.AJ4.KT9.76
+    -> {"bid":"4S"}
+
+# ... E, S and W each pass. Auction closes at ctx=1S--2S--4S------
+# Contract 4S by North. Opening leader is declarer's LHO = East.
+# North's 4S came back without an explanation, so from here on its entry stays "".
+# On a natural raise that costs nothing; had 4S been a splinter or a transfer, the
+# defenders would now be defending it as a natural raise. Answering EVERY call with
+# a text, not only the alertable ones, is what stops that.
+
+# --- OPENING LEAD. No dummy yet, no played.
+
+GET /lead?seat=E&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--4S------
+         &hand=J9.KQ98.876.J432
+         &meanings=["5+ spades, 12-21 HCP","","3-card support, 6-9 HCP","","","","",""]
+    -> {"card":"HK"}
+
+# --- CARD 2 is DUMMY's (South). Asked of DECLARER: seat and hand are NORTH's.
+#     The auction is over, so from here on ctx and matchtype never change and only
+#     `played` grows. meanings is fixed PER SIDE: the defenders are told declarer's
+#     side's announcements on every card, and declarer (asked for dummy's cards too)
+#     is told the defenders' -- none on this board.
+
+GET /play?seat=N&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--4S------
+         &hand=AKQ82.AJ4.KT9.76&dummy=T73.762.A54.Q985&played=HK
+    -> {"card":"H2"}
+
+# --- CARD 3, West, a defender: its own hand plus the now-visible dummy.
+
+GET /play?seat=W&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--4S------
+         &hand=654.T53.QJ32.AKT&dummy=T73.762.A54.Q985&played=HKH2
+         &meanings=["5+ spades, 12-21 HCP","","3-card support, 6-9 HCP","","","","",""]
+    -> {"card":"H3"}
+
+# --- CARD 4, declarer's own hand. seat=N again, but `played` now has three cards,
+#     so the card owed is North's, not dummy's.
+
+GET /play?seat=N&dealer=N&vul=NS&matchtype=IMP&board=7&ctx=1S--2S--4S------
+         &hand=AKQ82.AJ4.KT9.76&dummy=T73.762.A54.Q985&played=HKH2H3
+    -> {"card":"HA"}
+
+# ... 52 cards in all, `played` growing by one two-character token per request.
+```
+
+Note the two `seat=N` requests: they are told apart only by the length of `played`
+(`1` card in the trick → dummy's turn, `3` → declarer's own). That derivation is the
+one piece of bookkeeping the dummy convention asks of you.
+
+## 9. Conformance checklist
+
+A server passes when all of these hold. We will run exactly these before seating the engine.
+
+- [ ] `GET /` returns `200`.
+- [ ] `/bid` with `ctx=` (empty) answers a legal opening call.
+- [ ] `/bid` answers every seat of a full auction and reaches three passes.
+- [ ] `/bid` returns `explanation` on conventional calls.
+- [ ] A request carrying `meanings` is answered normally, whether or not the engine reads it — and a
+      request WITHOUT it is answered too (the parameter is absent whenever no entry the seat may see
+      carries text).
+- [ ] Without `partnerMeanings=true`, nothing about partner's calls is expected from `meanings`:
+      those entries are `""`. A request carrying `partnerMeanings=true` is answered normally too.
+- [ ] `matchtype=MP` and `matchtype=IMP` are both accepted; an absent one is read as `IMP`.
+- [ ] `/lead` answers with a card from the hand it was given.
+- [ ] `/play` answers with a **legal** card for all 51 remaining cards of a board.
+- [ ] `/play` follows suit whenever the deciding hand still holds the suit led.
+- [ ] Dummy's cards are answered from a request carrying `seat`/`hand` = **declarer**.
+- [ ] Hands are read as the original 13 cards throughout, never as a shrinking hand.
+- [ ] The same request sent twice returns the same, or an equally legal, answer.
+- [ ] Four seats served by one process do not influence one another.
+- [ ] A malformed request returns non-`2xx` with an `error` field, not a guessed answer.
+- [ ] If the server checks a bearer token: `/bid`, `/lead` and `/play` without it, or with a wrong
+      one, return `401` (or `403`); with it they are answered normally. A server on a public
+      address answers over `https://` with a certificate valid for its host name.
+- [ ] Every response on `/`, `/bid`, `/lead` and `/play` carries `Access-Control-Allow-Origin` (§4,
+      *CORS*). With a token, an `OPTIONS` pre-flight is answered `2xx` without the token and allows
+      the `Authorization` header.
+
+## 10. What we do with it
+
+Once a server satisfies this, adding it on our side is a small change. The engine is entered in
+the daily events (§0). We can also seat it in any combination at our own tables, against Brill,
+against BEN, against the other engines in the field, or against itself. Those tables are where we
+investigate a board you send us.
+
+## 11. What we need to know from you
+
+The conformance checklist says whether a server is correct. These say how to drive it, and none of
+them can be read off the wire — please answer them when you hand the server over.
+
+1. **Is the engine reachable without a TM session?** If its decision path is already
+   request/response, this spec is a thin wrapper. If it is session-shaped, §6 is the work.
+2. **Cold start.** How long may the *first* request take, against later ones? We allow it to be
+   much longer (model loading), but we need the figure to set the warm-up.
+3. **One process or four?** Does one server answer all four seats, sharing nothing — and does it
+   handle requests concurrently, or one at a time? One base URL per process is what we hope for.
+4. **Alerts outside the TM `Explain` exchange.** Can every `/bid` carry `alert` and `explanation`?
+   §5 is why this matters more than it looks.
+5. **Do you read `meanings`?** Everything else in §11 is about how to drive the server; this one is
+   about what it can use. Say whether the opponents' announced meanings change your decisions, and
+   which endpoints they reach — we send them on all three either way, and an engine that ignores
+   them is conformant, just weaker in a mixed field.
+6. **Does `matchtype` reach the card play?** MP and IMP want different lines. If the server acts on
+   it in `/lead` and `/play` but not `/bid`, say so; if it ignores it, say that instead of letting
+   us assume a matchpoint schedule is being played for matchpoints.
+7. **Selecting a system.** If the server can play more than one bidding system, say how it is
+   chosen — a start-up flag, or a query parameter — and what an unrecognised name does. We would
+   rather send nothing and let the server play what it was started with than pass a name it will
+   silently misread.
+
+8. **Where it runs, and whether it wants a token.** A public address must be `https://`. If you
+   check a bearer token, send it to us out of band, never in the same message as the URL, and say
+   how you will rotate it. And check the CORS header (§4) before you send us the address: it is
+   the one thing that works from `curl` and fails from our page.
+
+Anything the server accepts *beyond* this contract — sample counts, scoring, simulation switches —
+is worth listing too. We carry a per-engine bag of extra query parameters, empty by default, and
+those are where they go.
+
+---
+
+### Related pages
+
+Neighbouring documentation, by name (Brill internal wiki; not needed to implement this spec):
+`RobotTable.md` — how a seat is filled and what the table validates. `SeatRobotApiLia.md` — one
+implementer's answers to §11, kept verbatim, with what our client does about each.
+`OpponentExplanationInterpretation.md` — how the `explanation` text of §5 is parsed.
