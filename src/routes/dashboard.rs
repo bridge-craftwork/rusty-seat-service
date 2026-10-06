@@ -18,10 +18,7 @@ pub fn router() -> Router<SharedState> {
     Router::new().route("/dashboard", get(dashboard))
 }
 
-async fn dashboard(
-    State(state): State<SharedState>,
-    Query(q): Query<DashboardQuery>,
-) -> Response {
+async fn dashboard(State(state): State<SharedState>, Query(q): Query<DashboardQuery>) -> Response {
     if q.key.as_deref() != Some(state.dashboard_secret.as_str()) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
