@@ -8,6 +8,9 @@ use tower_http::trace::TraceLayer;
 mod config;
 mod db;
 mod observability;
+// Read by /bid, which is next.
+#[allow(dead_code)]
+mod query;
 mod routes;
 
 pub struct AppState {
