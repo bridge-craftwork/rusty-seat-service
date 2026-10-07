@@ -12,20 +12,23 @@ Planned prod: `rusty-seat.bridge-craftwork.com`, port **8006**, image
 infra (git-dep Dockerfile, CI, dev-build.sh, justfile) from
 `bridge-solver-service`.
 
-**State (2026-10-07):** deployed on the droplet, not yet public.
+**State (2026-10-07):** live at `https://rusty-seat.bridge-craftwork.com`;
+the entry mail is drafted, for Rick to send.
 - The container runs from `:main` (platform PR #29: compose, Caddy stanza,
-  PORTS.md, Prometheus target). `/healthz` is healthy, Prometheus scrapes it
-  (`up` = 1), start-up takes 726 ms, and `/lead`/`/play` reach `ben` on
-  `bridge-net`.
-- `scripts/conformance.py` passes 4 boards (IMP and MP) against it through
-  an SSH tunnel to `127.0.0.1:8006`.
-- Waiting on the Cloudflare A record `rusty-seat` → `146.190.135.172` (DNS
-  only). Then: `/opt/edge/scripts/reload.sh` on the droplet (held back until
-  DNS resolves, so Caddy doesn't fail ACME for a name that doesn't resolve),
-  the conformance run against `https://rusty-seat.bridge-craftwork.com`, and
-  the entry mail.
+  PORTS.md, Prometheus target).
+  - Let's Encrypt cert, DNS-only A record.
+  - Prometheus scrapes it (`up` = 1).
+  - Start-up takes 726 ms. `/bid` takes 0.05-0.2 s; `/lead` and `/play`
+    take 2-3 s (BEN, on `bridge-net`).
+- `scripts/conformance.py` passes 4 boards (IMP and MP) against the public
+  host, CORS and the pre-flight included.
 - The droplet `.env` has `RUSTY_SEAT_SERVICE_TAG=main` and the dashboard
   secret (backup `.env.bak-2026-10-07`).
+- A push to `main` builds a new `:main` image. Deploy it with `ssh
+  bridge-droplet 'cd /opt/bridge-craftwork && docker compose pull
+  rusty-seat-service && docker compose up -d --no-deps rusty-seat-service'`.
+  Since we are entered in live events, pin a `vX.Y.Z` tag before changing
+  anything that matters.
 
 **`scripts/conformance.py <base-url>`** runs §9 the way Brill drives a server:
 every seat bid in turn with the opponents' `meanings`, every card of the play
