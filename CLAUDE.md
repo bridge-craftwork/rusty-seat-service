@@ -130,11 +130,10 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
   engine's call with its candidates. It is handy for checking `/bid` answers by
   hand.
 
-**Version pin:** `Cargo.lock` pins rusty-bidding-bot's `main` on GitHub as of
-scaffolding (engine 0.4.x). The current work (engine 0.5.0: systems on, the
-convention batches) is in rusty-bidding-bot PR #50. Once that is merged and
-tagged, pin `rbb-engine` / `rbb-assets` to the tag
-(`tag = "vX.Y.Z"`), and do the same on every later engine release.
+**Version pin:** `rbb-engine` / `rbb-assets` are pinned to rusty-bidding-bot
+tag `v0.5.0` (systems on, convention batches 1 and 2; PR #50, merged
+2026-10-06). Bump the tag (`tag = "vX.Y.Z"`) on every later engine release,
+and refresh `Cargo.lock` with `./dev-build.sh --ci build`.
 
 ## Building
 

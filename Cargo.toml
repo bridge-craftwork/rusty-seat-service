@@ -24,12 +24,11 @@ chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
 
 # The bidding engine and its embedded rules and stock cards (rusty-bidding-bot).
-# Git deps pinned by Cargo.lock; move to a release tag once one exists that
-# carries what this service needs (engine 0.5.0+). Local iteration against
-# ../rusty-bidding-bot goes through the gitignored .cargo/config.toml [patch]
+# Pinned to a release tag; bump the tag with every engine release. Local
+# iteration against ../rusty-bidding-bot goes through the gitignored .cargo/config.toml [patch]
 # and ./dev-build.sh, as in the other bridge-craftwork Rust repos.
-rbb-engine = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot" }
-rbb-assets = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot" }
+rbb-engine = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.5.0" }
+rbb-assets = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.5.0" }
 bridge-types = { git = "https://github.com/bridge-craftwork/bridge-types" }
 
 # Forwarding /lead and /play to BEN.
