@@ -64,12 +64,7 @@ pub fn explanation(s: &Shown) -> String {
         (b, a) if a != b && a == Tri::False => Some("unbalanced"),
         // A notrump range shows no shape flag, but 2-5 in every suit is
         // balanced as far as anyone reading the text is concerned.
-        (_, Tri::Unknown)
-            if s.after.len != s.before.len
-                && s.after.len.iter().all(|r| r.lo >= 2 && r.hi <= 5) =>
-        {
-            Some("balanced")
-        }
+        (_, Tri::Unknown) if flat(s.after) && !flat(s.before) => Some("balanced"),
         _ => None,
     };
     match balanced {
@@ -110,6 +105,11 @@ pub fn explanation(s: &Shown) -> String {
         (true, false) => extras.join(", "),
         (false, false) => format!("{description}; {}", extras.join(", ")),
     }
+}
+
+/// At most 5 and at least 2 in every suit.
+fn flat(k: &SeatKnowledge) -> bool {
+    k.len.iter().all(|r| r.lo >= 2 && r.hi <= 5)
 }
 
 /// A range as text when the call narrowed it to something worth stating:
@@ -239,6 +239,16 @@ mod tests {
         let after = know((15, 17), [(2, 5); 4]);
         let s = shown("15-17 HCP", &fresh, &after, [&fresh, &fresh, &fresh]);
         assert_eq!(explanation(&s), "15-17 HCP; balanced");
+    }
+
+    #[test]
+    fn balanced_is_said_once() {
+        // 1NT 2C 2H: the 1NT opener's hearts narrow, still 2-5 everywhere.
+        let before = know((15, 17), [(2, 5); 4]);
+        let after = know((15, 17), [(2, 5), (2, 5), (4, 5), (2, 5)]);
+        let fresh = SeatKnowledge::default();
+        let s = shown("4+ hearts", &before, &after, [&fresh, &fresh, &fresh]);
+        assert_eq!(explanation(&s), "4+ hearts");
     }
 
     #[test]

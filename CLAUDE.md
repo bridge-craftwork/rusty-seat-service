@@ -12,9 +12,16 @@ Planned prod: `rusty-seat.bridge-craftwork.com`, port **8006**, image
 infra (git-dep Dockerfile, CI, dev-build.sh, justfile) from
 `bridge-solver-service`.
 
-**State (2026-10-06):** the seat API is implemented and tested locally
-(`/`, `/bid`, `/lead`, `/play`, CORS); nothing is deployed. Next: the §9
-checklist against a running server, then the deploy steps below.
+**State (2026-10-07):** the seat API is implemented and tested locally
+(`/`, `/bid`, `/lead`, `/play`, CORS), and the §9 checklist passes against a
+local server with the public BEN (`scripts/conformance.py`); nothing is
+deployed. Next: the deploy steps below.
+
+**`scripts/conformance.py <base-url>`** runs §9 the way Brill drives a server:
+every seat bid in turn with the opponents' `meanings`, every card of the play
+checked (held, unplayed, follows suit, dummy asked of declarer), IMP and MP
+boards, the repeat and malformed requests, CORS on every answer. Standard
+library only; run it against the public host before handing over the URL.
 
 ## Why
 
