@@ -1,0 +1,334 @@
+//! The router end to end: the §8 board bid through `/bid`, known calls
+//! (checked against `rbb call`), the BEN forwarding (against a stand-in BEN),
+//! CORS, and the §6 errors.
+
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use axum::{
+    body::Body,
+    extract::RawQuery,
+    http::{Request, StatusCode},
+    routing::get,
+    Json, Router,
+};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use rusty_seat_service::{app, bidder::Bidder, db, AppState};
+
+fn bidder() -> Arc<Bidder> {
+    static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
+    BIDDER
+        .get_or_init(|| Arc::new(Bidder::new("21GF-GIB").unwrap()))
+        .clone()
+}
+
+/// A stand-in BEN: answers /lead and /play with the query it was sent.
+async fn fake_ben() -> String {
+    async fn echo(RawQuery(q): RawQuery) -> Json<Value> {
+        Json(json!({ "card": "SA", "who": "fake", "query": q }))
+    }
+    let ben = Router::new()
+        .route("/lead", get(echo))
+        .route("/play", get(echo));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, ben).await.unwrap() });
+    format!("http://{addr}")
+}
+
+async fn router() -> Router {
+    let path = std::env::temp_dir().join(format!(
+        "rusty-seat-test-{}-{:?}.db",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let state = Arc::new(AppState {
+        started_at: Instant::now(),
+        version: "test",
+        dashboard_secret: "test".into(),
+        db: db::open(path.to_str().unwrap()).await.unwrap(),
+        bidder: bidder(),
+        http: reqwest::Client::new(),
+        ben_url: fake_ben().await,
+    });
+    app(state)
+}
+
+/// GET `uri` with Brill's Origin: status, the CORS header, the JSON body.
+async fn get_json(app: &Router, uri: &str) -> (StatusCode, Option<String>, Value) {
+    let req = Request::get(uri)
+        .header("Origin", "https://brill.aalborgdata.dk")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let cors = res
+        .headers()
+        .get("access-control-allow-origin")
+        .map(|v| v.to_str().unwrap().to_string());
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, cors, body)
+}
+
+fn enc(s: &str) -> String {
+    s.replace('"', "%22")
+        .replace(' ', "%20")
+        .replace(',', "%2C")
+        .replace('[', "%5B")
+        .replace(']', "%5D")
+}
+
+/// `/bid` for one seat of §8's board 7 (dealer N, N/S vulnerable, IMPs).
+fn s8_bid(seat: char, ctx: &str) -> String {
+    let hand = match seat {
+        'N' => "AKQ82.AJ4.KT9.76",
+        'E' => "J9.KQ98.876.J432",
+        'S' => "T73.762.A54.Q985",
+        _ => "654.T53.QJ32.AKT",
+    };
+    format!("/bid?seat={seat}&dealer=N&vul=NS&matchtype=IMP&board=7&ctx={ctx}&hand={hand}")
+}
+
+fn auction_over(ctx: &str) -> bool {
+    let tokens: Vec<&str> = (0..ctx.len() / 2).map(|i| &ctx[2 * i..2 * i + 2]).collect();
+    let n = tokens.len();
+    let any_bid = tokens.iter().any(|t| *t != "--");
+    (any_bid && n >= 4 && tokens[n - 3..].iter().all(|t| *t == "--")) || (!any_bid && n == 4)
+}
+
+#[tokio::test]
+async fn root_answers_with_cors() {
+    let app = router().await;
+    let (status, cors, _) = get_json(&app, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cors.as_deref(), Some("*"));
+}
+
+/// §8 and §9: every seat of the board is asked in turn, each answer is
+/// legal (the server checks), explained, and carries the CORS header, until
+/// three passes close the auction. East-West are sent the meanings, as
+/// Brill sends them.
+#[tokio::test]
+async fn worked_example_bids_to_the_end() {
+    let app = router().await;
+    let seats = ['N', 'E', 'S', 'W'];
+    let mut ctx = String::new();
+    let mut meanings: Vec<String> = Vec::new();
+    for turn in 0..40 {
+        if auction_over(&ctx) {
+            break;
+        }
+        let seat = seats[turn % 4];
+        let mut uri = s8_bid(seat, &ctx);
+        let opp_text: Vec<String> = meanings
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                // An entry for a call of this seat's own side is withheld.
+                if (i % 2) == (turn % 2) {
+                    String::new()
+                } else {
+                    m.clone()
+                }
+            })
+            .collect();
+        if opp_text.iter().any(|m| !m.is_empty()) {
+            uri += &format!(
+                "&meanings={}",
+                enc(&serde_json::to_string(&opp_text).unwrap())
+            );
+        }
+        let (status, cors, body) = get_json(&app, &uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        assert_eq!(cors.as_deref(), Some("*"));
+        let bid = body["bid"].as_str().unwrap();
+        assert_eq!(bid.len(), 2, "{bid}");
+        let explanation = body["explanation"].as_str().unwrap();
+        assert!(
+            !explanation.is_empty(),
+            "{seat} {ctx}+{bid}: no explanation"
+        );
+        assert!(body["alert"].is_boolean());
+        ctx.push_str(bid);
+        meanings.push(explanation.to_string());
+    }
+    assert!(auction_over(&ctx), "auction did not end: {ctx}");
+    assert!(ctx.len() >= 8);
+}
+
+async fn call(app: &Router, seat: char, dealer: char, ctx: &str, hand: &str) -> Value {
+    let uri = format!("/bid?seat={seat}&dealer={dealer}&vul=None&ctx={ctx}&hand={hand}");
+    let (status, _, body) = get_json(app, &uri).await;
+    assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    body
+}
+
+/// Calls checked against `rbb call ... -c cards/bbsa/21GF-GIB.bbsa`.
+#[tokio::test]
+async fn known_calls() {
+    let app = router().await;
+
+    let b = call(&app, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
+    assert_eq!(b["bid"], "1N");
+    assert_eq!(b["explanation"], "15-17 HCP, balanced");
+    assert_eq!(b["alert"], false);
+
+    let b = call(&app, 'S', 'N', "1N--", "K864.Q752.J3.A54").await;
+    assert_eq!(b["bid"], "2C");
+    assert_eq!(b["alert"], true);
+    let text = b["explanation"].as_str().unwrap();
+    assert!(text.starts_with("Stayman"), "{text}");
+    assert!(
+        text.contains("artificial") && text.contains("forcing"),
+        "{text}"
+    );
+
+    let b = call(&app, 'N', 'N', "1N--2C--", "AQ5.KJ3.Q984.K32").await;
+    assert_eq!(b["bid"], "2D");
+    let b = call(&app, 'N', 'N', "1N--2C--", "AQ54.KJ3.Q98.K32").await;
+    assert_eq!(b["bid"], "2S");
+}
+
+#[tokio::test]
+async fn same_request_same_answer() {
+    let app = router().await;
+    let uri = s8_bid('S', "1S--");
+    let (_, _, first) = get_json(&app, &uri).await;
+    for _ in 0..3 {
+        // Other seats' requests in between must not change it (§6).
+        get_json(&app, &s8_bid('W', "1S--2S")).await;
+        let (_, _, again) = get_json(&app, &uri).await;
+        assert_eq!(first, again);
+    }
+}
+
+#[tokio::test]
+async fn matchtype_and_extras_accepted() {
+    let app = router().await;
+    for extra in [
+        "&matchtype=MP",
+        "&matchtype=IMP",
+        "",
+        "&tournament=mp",
+        "&partnerMeanings=true",
+        "&dealno=12",
+        "&card=21GF-GIB",
+    ] {
+        let uri = format!("{}{extra}", s8_bid('S', "1S--"));
+        let (status, _, body) = get_json(&app, &uri).await;
+        assert_eq!(status, StatusCode::OK, "{extra}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn malformed_requests_are_errors() {
+    let app = router().await;
+    for (uri, error) in [
+        (
+            "/bid?seat=N&dealer=N&vul=None&ctx=".to_string(),
+            "Missing 'hand' parameter",
+        ),
+        (s8_bid('W', "1S--"), "seat W disagrees"),
+        (s8_bid('S', "1S-"), "ctx:"),
+        (s8_bid('N', "1S------"), "the auction is already over"),
+        (
+            "/bid?seat=N&dealer=N&vul=None&ctx=&hand=AKQ82.AJ4.KT9.7".to_string(),
+            "12 cards",
+        ),
+        (
+            format!("{}&card=NoSuchCard", s8_bid('S', "1S--")),
+            "no stock card",
+        ),
+    ] {
+        let (status, cors, body) = get_json(&app, &uri).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(cors.as_deref(), Some("*"));
+        let e = body["error"].as_str().unwrap();
+        assert!(e.contains(error), "{uri}: {e}");
+    }
+}
+
+/// /lead and /play reach BEN with the query as Brill sent it, plus
+/// `tournament` when only `matchtype` says how the board is scored.
+#[tokio::test]
+async fn lead_and_play_are_forwarded() {
+    let app = router().await;
+    let lead = "seat=E&dealer=N&vul=NS&board=7&ctx=1S--2S--4S------&hand=J9.KQ98.876.J432";
+    let (status, cors, body) = get_json(&app, &format!("/lead?{lead}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cors.as_deref(), Some("*"));
+    assert_eq!(body["card"], "SA");
+    assert_eq!(body["who"], "fake");
+    assert_eq!(body["query"], lead);
+
+    let play = "seat=N&dealer=N&vul=NS&ctx=1S--2S--4S------&hand=AKQ82.AJ4.KT9.76\
+                &dummy=T73.762.A54.Q985&played=HK";
+    let (_, _, body) = get_json(&app, &format!("/play?{play}&matchtype=MP")).await;
+    assert_eq!(body["query"], format!("{play}&matchtype=MP&tournament=MP"));
+    let (_, _, body) = get_json(&app, &format!("/play?{play}&matchtype=IMP")).await;
+    assert_eq!(
+        body["query"],
+        format!("{play}&matchtype=IMP&tournament=IMP")
+    );
+    // A tournament of the caller's own is left alone.
+    let (_, _, body) = get_json(&app, &format!("/play?{play}&matchtype=MP&tournament=IMP")).await;
+    assert_eq!(body["query"], format!("{play}&matchtype=MP&tournament=IMP"));
+}
+
+#[tokio::test]
+async fn ben_down_is_an_error() {
+    let state = Arc::new(AppState {
+        started_at: Instant::now(),
+        version: "test",
+        dashboard_secret: "test".into(),
+        db: db::open(
+            std::env::temp_dir()
+                .join(format!("rusty-seat-test-down-{}.db", std::process::id()))
+                .to_str()
+                .unwrap(),
+        )
+        .await
+        .unwrap(),
+        bidder: bidder(),
+        http: reqwest::Client::new(),
+        // Nothing listens on port 9 (discard).
+        ben_url: "http://127.0.0.1:9".into(),
+    });
+    let app = app(state);
+    let (status, cors, body) = get_json(&app, "/lead?seat=E").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(cors.as_deref(), Some("*"));
+    assert!(body["error"].as_str().unwrap().contains("BEN /lead"));
+}
+
+/// The pre-flight a bearer token would cause: 2xx, no token needed, and
+/// `Authorization` allowed.
+#[tokio::test]
+async fn preflight_allows_authorization() {
+    let app = router().await;
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/bid")
+        .header("Origin", "https://brill.aalborgdata.dk")
+        .header("Access-Control-Request-Method", "GET")
+        .header("Access-Control-Request-Headers", "authorization")
+        .body(Body::empty())
+        .unwrap();
+    let res = app.oneshot(req).await.unwrap();
+    assert!(res.status().is_success());
+    let h = res.headers();
+    assert_eq!(h["access-control-allow-origin"], "*");
+    assert!(h["access-control-allow-methods"]
+        .to_str()
+        .unwrap()
+        .contains("GET"));
+    assert!(h["access-control-allow-headers"]
+        .to_str()
+        .unwrap()
+        .to_lowercase()
+        .contains("authorization"));
+}

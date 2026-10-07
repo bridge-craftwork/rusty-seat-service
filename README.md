@@ -18,6 +18,8 @@ cargo test
 
 Endpoints once running:
 
+- `http://localhost:8006/` — the seat API's health probe
+- `http://localhost:8006/bid?...`, `/lead?...`, `/play?...` — the seat API ([docs/seat-api.txt](docs/seat-api.txt))
 - `http://localhost:8006/healthz`
 - `http://localhost:8006/metrics`
 - `http://localhost:8006/dashboard?key=<DASHBOARD_SECRET>`

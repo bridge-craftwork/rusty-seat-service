@@ -29,10 +29,18 @@ anyhow = "1"
 # and ./dev-build.sh, as in the other bridge-craftwork Rust repos.
 rbb-engine = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.5.0" }
 rbb-assets = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.5.0" }
+bidspec = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.5.0" }
 bridge-types = { git = "https://github.com/bridge-craftwork/bridge-types" }
+# The card crate, at the tag rusty-bidding-bot's workspace pins (so the
+# engine and this service share its types).
+bridge-card = { git = "https://github.com/bridge-craftwork/convention-card", tag = "v0.1.0" }
 
 # Forwarding /lead and /play to BEN.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
 
 [profile.release]
 strip = true

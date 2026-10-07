@@ -12,8 +12,6 @@ use sqlx::SqlitePool;
 /// `name` is a snake_case identifier (e.g. `"scenario_selected"`). `fields` is
 /// any JSON object — its keys are merged into the log line and stored verbatim
 /// in the events table.
-// Not called yet: /bid will record each decision here (CLAUDE.md, Template parts).
-#[allow(dead_code)]
 pub async fn record_event(db: &SqlitePool, name: &str, fields: Value) -> Result<()> {
     let ts = Utc::now().to_rfc3339();
     let fields_json = serde_json::to_string(&fields)?;

@@ -10,8 +10,11 @@ Planned prod: `rusty-seat.bridge-craftwork.com`, port **8006**, image
 `ghcr.io/bridge-craftwork/rusty-seat-service`. The repo was scaffolded on
 2026-10-06 from `bridge-craftwork-platform/templates/service-rust`, with the
 infra (git-dep Dockerfile, CI, dev-build.sh, justfile) from
-`bridge-solver-service`. **Nothing is implemented yet.** This file is the brief
-for the session that builds it.
+`bridge-solver-service`.
+
+**State (2026-10-06):** the seat API is implemented and tested locally
+(`/`, `/bid`, `/lead`, `/play`, CORS); nothing is deployed. Next: the §9
+checklist against a running server, then the deploy steps below.
 
 ## Why
 
@@ -79,35 +82,59 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
   `explanation`.
   - **Card:** both sides play Brill's 2/1, so use the stock card `21GF-GIB` for
     all four seats (env `RBB_CARD`, default `21GF-GIB`).
-  - Rusty can play any card. Offer a `card=` query parameter (a stock card name)
-    as an extra in the §11 "per-engine bag". Answering §11.7 that way is a
-    feature Thorvald asked about.
+  - Rusty can play any card. `card=` (a stock card name) is our extra in the
+    §11 "per-engine bag" and the answer to §11.7: it sets the card of the
+    side that is to call; the other side keeps `RBB_CARD`. An unknown name is
+    a 400 listing the stock cards, never a silent fallback. One engine is
+    kept per (N-S card, E-W card) pair (`src/bidder.rs`).
   - `meanings`: ignore it at first, and say so in §11.5. Using it later means
     adjusting how we read the opponents' calls, which is engine work in
     rusty-bidding-bot.
-- **`/lead`, `/play`**: forward the query string unchanged to `BEN_URL`, and
-  return BEN's JSON as it is, keeping `card` and dropping nothing.
+- **`/lead`, `/play`**: forward the query string to `BEN_URL`, and return
+  BEN's status and JSON as they are, keeping `card` and dropping nothing.
+  - **BEN reads the scoring from `tournament` only** (checked 2026-10-06:
+    `matchtype=MP` leaves it on IMPs; `tournament=MP` switches it to `NN-MP`).
+    So when the request has `matchtype` or `scoring` and no `tournament`, we
+    append `tournament=MP|IMP`; nothing else in the query is touched.
+  - BEN unreachable is a 502 with an `error`, never a substitute card.
   - **BEN** is `ghcr.io/lorserker/ben-play:0.8.7.7`, running `gameapi.py`. It
     serves the same contract, so forwarding is all it takes.
   - **On the droplet** it is the `ben` service on `bridge-net`
-    (`127.0.0.1:8003` on the host). Its public hostname is
-    `ben.bridge-craftwork.com`; check whether that is exposed before relying on
-    it for local tests.
+    (`127.0.0.1:8003` on the host). Its public hostname
+    `ben.bridge-craftwork.com` is exposed and answers `/lead` and `/play`, so
+    local runs can use `BEN_URL=https://ben.bridge-craftwork.com`.
   - **For local development**, run the image with Docker (see
     `bridge-craftwork-platform/droplet/docker-compose.yml`, service `ben`, for
     the exact command line and config).
-- **Explanations**: the engine already knows each call's meaning: the rule's
-  description, what it `shows` (lengths, HCP, balanced) and its flags (alert,
-  artificial, forcing).
-  - Turn that into short text in the style of the spec's examples ("5+ spades,
-    12-21 HCP", "3-card support, 6-9 HCP"), plus "artificial" / "forcing" where
-    they apply.
+- **Explanations** (`src/explain.rs`): the rule's description, then `; ` and
+  what the call showed that the description does not already say, e.g.
+  "5+ spades; 10-21 HCP", "Stayman: asks for a 4-card major; artificial,
+  forcing", "Jacoby 2NT: 4+ spades, game forcing; 13+ support points,
+  artificial".
+  - "What it showed" is the caller's knowledge after the call (the auction
+    re-read with it) against before: HCP, suit lengths, balanced, support
+    points when they say more than the HCP. A bound is stated only if this
+    call narrowed it, it is not implied by the hand or the deck, and it is
+    worth reading (HCP floor 6+, length floor 3+, length ceiling 6 or less):
+    "5+ HCP" on a Jacoby 2NT would be read as the strength shown.
+  - Flags: "artificial" from the rule; "forcing" / "game forcing" only when
+    this call set the force.
+  - Suit symbols become words ("3+ spades"), or letters after a level ("4S").
+  - `alert` is true for the rule's `alert`, not for an announcement.
   - Read §5 for what Brill parses.
 - **Template parts**: keep `/healthz`, `/metrics`, the JSON logs and env-var
   config (the platform's service contract). The SQLite events table and the
   `/dashboard` are optional. Logging each decision there (board, seat, ctx,
   call, rule) would make a useful daily audit. `DASHBOARD_SECRET` is required
   by `config.rs` as the template stands.
+  - Each `/bid` is recorded as a `bid` event (board, seat, dealer, vul,
+    scoring, ctx, card, bid, alert, explanation, rule, ms). `/lead` and
+    `/play` log a `forwarded` line.
+  - Start-up compiles the rules and makes the default engine before
+    listening (`engine_ready` logs the time: 189 ms on a debug build), so the
+    §11.2 cold start is the process start, and the first request is warm.
+- **Spec erratum (for the entry mail):** §3's "spade void" example
+  `.KQJ.AKQJ.AKQJT` has 12 cards; we reject it, as we should.
 
 ### Where to look in rusty-bidding-bot (`../rusty-bidding-bot`)
 

@@ -165,6 +165,27 @@ fn parse_call_token(token: &str) -> Option<Call> {
     Some(Call::bid(level, strain))
 }
 
+/// A call as a `ctx` token: `1S`, `1N`, `--`, `Db`, `Rd`.
+pub fn ctx_token(call: &Call) -> String {
+    match call {
+        Call::Pass => "--".into(),
+        Call::Double => "Db".into(),
+        Call::Redouble => "Rd".into(),
+        Call::Bid { level, strain } => {
+            let s = match strain {
+                Strain::Clubs => 'C',
+                Strain::Diamonds => 'D',
+                Strain::Hearts => 'H',
+                Strain::Spades => 'S',
+                Strain::NoTrump => 'N',
+            };
+            format!("{level}{s}")
+        }
+        // Not calls a seat makes.
+        other => other.to_pbn(),
+    }
+}
+
 /// The auction: two-character tokens from the dealer, no separators, each
 /// call legal where it stands. The empty string is no calls yet.
 pub fn parse_ctx(text: &str, dealer: Direction) -> Result<Vec<Call>> {
@@ -335,6 +356,14 @@ mod tests {
         assert!(err("1S--Rd").contains("not legal"));
         assert!(err("1S------1N").contains("follows the end"));
         assert!(err("1S−−").contains("two-character"));
+    }
+
+    #[test]
+    fn ctx_tokens_round_trip() {
+        let text = "1S--2NDbRd--3C--4H--7N";
+        let calls = parse_ctx(text, Direction::North).unwrap();
+        let back: String = calls.iter().map(ctx_token).collect();
+        assert_eq!(back, text);
     }
 
     // ── vul ──

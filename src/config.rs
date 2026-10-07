@@ -6,6 +6,10 @@ pub struct Config {
     pub log_format: String,
     pub database_path: String,
     pub dashboard_secret: String,
+    /// The stock card every seat plays unless a request names another.
+    pub rbb_card: String,
+    /// BEN's gameapi.py, which answers /lead and /play.
+    pub ben_url: String,
 }
 
 impl Config {
@@ -17,6 +21,10 @@ impl Config {
             database_path: env_or("DATABASE_PATH", "./data/rusty-seat-service.db"),
             dashboard_secret: std::env::var("DASHBOARD_SECRET")
                 .context("DASHBOARD_SECRET is required")?,
+            rbb_card: env_or("RBB_CARD", "21GF-GIB"),
+            ben_url: env_or("BEN_URL", "http://localhost:8085")
+                .trim_end_matches('/')
+                .to_string(),
         })
     }
 }
