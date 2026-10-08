@@ -12,8 +12,14 @@ Planned prod: `rusty-seat.bridge-craftwork.com`, port **8006**, image
 infra (git-dep Dockerfile, CI, dev-build.sh, justfile) from
 `bridge-solver-service`.
 
-**State (2026-10-07):** live at `https://rusty-seat.bridge-craftwork.com`;
-the entry mail is drafted, for Rick to send.
+**State (2026-10-08):** live at `https://rusty-seat.bridge-craftwork.com`
+and **entered in the Brill dailies as "Rusty"** (Thorvald added us after
+Rick's entry mail).
+- First provisional standing: 4th of 11 engines at 57.5% MP, 8 boards.
+- The first day's logs show every `/bid`, `/lead` and `/play` answered 200,
+  with no errors.
+- Nothing auto-updates on the droplet, so the live robot changes only when
+  the image is pulled and the container restarted (the command is below).
 - The container runs from `:main` (platform PR #29: compose, Caddy stanza,
   PORTS.md, Prometheus target).
   - Let's Encrypt cert, DNS-only A record.
