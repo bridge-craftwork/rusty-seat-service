@@ -20,6 +20,25 @@ Rick's entry mail).
   with no errors.
 - Nothing auto-updates on the droplet, so the live robot changes only when
   the image is pulled and the container restarted (the command is below).
+- **BEN memory incident (2026-10-08):**
+  - In Thorvald's round robin, BEN 0.8.7.7 was OOM-killed three times. That
+    is what his "502 after 30 s" was, not a timeout. Later the droplet (2 GB,
+    no swap) froze and needed a power cycle.
+  - One heavy position, a long 2C slam auction, takes BEN from ~440 MB to
+    ~1.25 GB. Concurrency doesn't drive it (BEN already serves requests one
+    at a time), and neither does PIMC (off in `speed_TF2`) or the play
+    sample count.
+  - Fixes (platform PR #30):
+    - BEN 0.8.8.7 with `MALLOC_ARENA_MAX=2` and single-threaded TensorFlow:
+      peak 1.40-1.45 GB (was 1.55-1.71), held afterwards 590-690 MB (was
+      850-960).
+    - A 2 GB swapfile.
+    - Grafana and LiveKit stopped.
+  - Watch BEN's restart count, OOM kills and swap traffic (the platform
+    CLAUDE.md, "Droplet memory"). The fallback is the 4 GB droplet plan
+    ($24/mo).
+  - A queue in front of BEN wouldn't help, and other clients
+    (bridge-classroom) share it anyway.
 - The container runs from `:main` (platform PR #29: compose, Caddy stanza,
   PORTS.md, Prometheus target).
   - Let's Encrypt cert, DNS-only A record.
