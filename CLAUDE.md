@@ -166,6 +166,10 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
     this call set the force.
   - Suit symbols become words ("3+ spades"), or letters after a level ("4S").
   - `alert` is true for the rule's `alert`, not for an announcement.
+  - When no rule covers the hand, the engine passes and calls it "No rule
+    applies". That's about the engine, not the hand, so we send "Pass" plus
+    what the pass shows ("Pass; 0-11 HCP"). Each such pass is a rule gap for
+    rusty-bidding-bot (e.g. ticket 2026-10-09/01).
   - Read §5 for what Brill parses.
 - **Template parts**: keep `/healthz`, `/metrics`, the JSON logs and env-var
   config (the platform's service contract). The SQLite events table and the
