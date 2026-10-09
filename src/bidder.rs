@@ -171,8 +171,16 @@ impl Bidder {
         } else {
             Forcing::None
         };
+        // With no rule for the hand the engine passes, and its text for that
+        // ("No rule applies") is about the engine, not the hand: the
+        // opponents are told "Pass" and what the pass shows.
+        let description = if d.rule.is_none() && d.call.is_pass() {
+            "Pass"
+        } else {
+            d.explanation.as_str()
+        };
         let explanation = explain::explanation(&Shown {
-            description: &d.explanation,
+            description,
             before: &before.knowledge[seat],
             after: &after.knowledge[seat],
             others,

@@ -193,6 +193,23 @@ async fn known_calls() {
     assert_eq!(b["bid"], "2S");
 }
 
+/// A hand no rule covers passes, and the opponents are told "Pass", not the
+/// engine's "No rule applies". The hand is board 90000103 of Brill's round
+/// robin (10 HCP and seven clubs, second seat; rusty-bidding-bot ticket
+/// 2026-10-09/01). Once a rule opens it the check has nothing to test: find
+/// another hand with no rule.
+#[tokio::test]
+async fn no_rule_pass_says_pass() {
+    let app = router().await;
+    let b = call(&app, 'W', 'S', "--", ".42.Q965.AKJT765").await;
+    let text = b["explanation"].as_str().unwrap();
+    assert!(!text.contains("No rule"), "{text}");
+    if b.get("rule").is_none() {
+        assert_eq!(b["bid"], "--");
+        assert!(text.starts_with("Pass"), "{text}");
+    }
+}
+
 #[tokio::test]
 async fn same_request_same_answer() {
     let app = router().await;
