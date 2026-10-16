@@ -61,6 +61,9 @@ checked (held, unplayed, follows suit, dummy asked of declarer), IMP and MP
 boards, the repeat and malformed requests, CORS on every answer. Standard
 library only; run it against the public host before handing over the URL.
 
+
+**2026-10-16: plays the Brill card.** Pinned to rusty-bidding-bot v0.9.0 and convention-card v0.9.1. The default card is `Brill` (`RBB_CARD`, also set in the platform compose file): 21GF-GIB plus what Brill actually plays, measured with rusty-bidding-bot's `brill_probe.py`, so Rusty reads its Brill partner and opponents by Brill's own system. `Bidder::load_card` prefers a stock card's JSON (`rbb_assets::card_json`); `Brill.bbsa` can't carry `general.system = brill`. Rollback: tag `v0.1.0` (image `:v0.1.0`, rbb v0.5.0); the v0.7.0 build is commit 37e324b.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to

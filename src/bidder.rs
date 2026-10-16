@@ -103,6 +103,14 @@ impl Bidder {
     }
 
     fn load_card(&self, name: &str) -> Result<Card, BadRequest> {
+        // A stock card that also comes as card JSON plays the JSON, as rbb
+        // does (rbb_assets::card_json): it carries what a .bbsa cannot, such
+        // as the Brill card's `general.system = brill` and its ranges.
+        if let Some(json) = rbb_assets::card_json(name) {
+            return bridge_card::Card::from_json(&self.rules.vocab, json)
+                .map(|(card, _)| card)
+                .map_err(|e| BadRequest(format!("card: {name}: {e}")));
+        }
         let Some(text) = rbb_assets::card(name) else {
             return Err(BadRequest(format!(
                 "card: no stock card called {name:?} (stock cards: {})",

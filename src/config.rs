@@ -21,7 +21,7 @@ impl Config {
             database_path: env_or("DATABASE_PATH", "./data/rusty-seat-service.db"),
             dashboard_secret: std::env::var("DASHBOARD_SECRET")
                 .context("DASHBOARD_SECRET is required")?,
-            rbb_card: env_or("RBB_CARD", "21GF-GIB"),
+            rbb_card: env_or("RBB_CARD", "Brill"),
             ben_url: env_or("BEN_URL", "http://localhost:8085")
                 .trim_end_matches('/')
                 .to_string(),
