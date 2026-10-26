@@ -270,7 +270,8 @@ async fn malformed_requests_are_errors() {
 }
 
 /// /lead and /play reach BEN with the query as Brill sent it, plus
-/// `tournament` when only `matchtype` says how the board is scored.
+/// `tournament` whenever the request has none (IMP when nothing says how
+/// the board is scored), so BEN never keeps a previous request's scoring.
 #[tokio::test]
 async fn lead_and_play_are_forwarded() {
     let app = router().await;
@@ -280,7 +281,7 @@ async fn lead_and_play_are_forwarded() {
     assert_eq!(cors.as_deref(), Some("*"));
     assert_eq!(body["card"], "SA");
     assert_eq!(body["who"], "fake");
-    assert_eq!(body["query"], lead);
+    assert_eq!(body["query"], format!("{lead}&tournament=IMP"));
 
     let play = "seat=N&dealer=N&vul=NS&ctx=1S--2S--4S------&hand=AKQ82.AJ4.KT9.76\
                 &dummy=T73.762.A54.Q985&played=HK";

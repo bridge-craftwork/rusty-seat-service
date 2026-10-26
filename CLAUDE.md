@@ -142,11 +142,15 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
   BEN's status and JSON as they are, keeping `card` and dropping nothing.
   - **BEN reads the scoring from `tournament` only** (checked 2026-10-06:
     `matchtype=MP` leaves it on IMPs; `tournament=MP` switches it to `NN-MP`).
-    So when the request has `matchtype` or `scoring` and no `tournament`, we
-    append `tournament=MP|IMP`; nothing else in the query is touched.
+    It also keeps a request's `tournament` for later requests that send
+    none (fixed upstream in 0.8.8.8, which we don't run; ben-service ADR
+    0007). So every request without a `tournament` gets one appended: from
+    `matchtype` or `scoring`, else `IMP`. Nothing else in the query is
+    touched.
   - BEN unreachable is a 502 with an `error`, never a substitute card.
-  - **BEN** is `ghcr.io/lorserker/ben-play:0.8.7.7`, running `gameapi.py`. It
-    serves the same contract, so forwarding is all it takes.
+  - **BEN** is `ghcr.io/lorserker/ben-play:0.8.8.7` (platform compose),
+    running `gameapi.py` with `Robots/speed_TF2.conf`. It serves the same
+    contract, so forwarding is all it takes.
   - **On the droplet** it is the `ben` service on `bridge-net`
     (`127.0.0.1:8003` on the host). Its public hostname
     `ben.bridge-craftwork.com` is exposed and answers `/lead` and `/play`, so
