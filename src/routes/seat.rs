@@ -105,9 +105,10 @@ async fn play(
     forward(&state, "play", &params, raw).await
 }
 
-/// BEN's answer to the same request, as BEN gave it. BEN reads the scoring
-/// from `tournament` only, so a `matchtype` (or `scoring`) is passed on as
-/// `tournament` too when the request has none.
+/// BEN's answer to the same request, as BEN gave it. BEN (up to 0.8.8.7)
+/// reads the scoring from `tournament` only, and keeps it for later requests
+/// that send none, so every request without a `tournament` gets one: from
+/// `matchtype` or `scoring`, and IMP (the seat API's default) without them.
 async fn forward(
     state: &SharedState,
     endpoint: &str,
@@ -115,9 +116,7 @@ async fn forward(
     raw: Option<String>,
 ) -> Response {
     let mut query = raw.unwrap_or_default();
-    if !params.contains_key("tournament")
-        && (params.contains_key("matchtype") || params.contains_key("scoring"))
-    {
+    if !params.contains_key("tournament") {
         if !query.is_empty() {
             query.push('&');
         }
