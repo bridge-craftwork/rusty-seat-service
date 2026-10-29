@@ -27,13 +27,13 @@ anyhow = "1"
 # Pinned to a release tag; bump the tag with every engine release. Local
 # iteration against ../rusty-bidding-bot goes through the gitignored .cargo/config.toml [patch]
 # and ./dev-build.sh, as in the other bridge-craftwork Rust repos.
-rbb-engine = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.10.0" }
-rbb-assets = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.10.0" }
-bidspec = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.10.0" }
+rbb-engine = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.11.2" }
+rbb-assets = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.11.2" }
+bidspec = { git = "https://github.com/bridge-craftwork/rusty-bidding-bot", tag = "v0.11.2" }
 bridge-types = { git = "https://github.com/bridge-craftwork/bridge-types" }
 # The card crate, at the tag rusty-bidding-bot's workspace pins (so the
 # engine and this service share its types).
-bridge-card = { git = "https://github.com/bridge-craftwork/convention-card", tag = "v0.15.1" }
+bridge-card = { git = "https://github.com/bridge-craftwork/convention-card", tag = "v0.23.0" }
 
 # Forwarding /lead and /play to BEN.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

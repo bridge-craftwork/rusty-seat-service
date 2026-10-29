@@ -15,7 +15,6 @@ use tower_http::trace::TraceLayer;
 pub mod bidder;
 pub mod config;
 pub mod db;
-pub mod explain;
 pub mod observability;
 pub mod query;
 pub mod routes;
