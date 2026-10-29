@@ -12,11 +12,11 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Context};
 use bridge_card::Card;
-use bridge_types::Auction;
+use bridge_types::{Auction, Strain};
+use rbb_engine::explain::{self, Shown};
 use rbb_engine::{side, Engine, Forcing, RuleSet};
 use serde::Serialize;
 
-use crate::explain::{self, Shown};
 use crate::query::{ctx_token, BadRequest, BidQuery};
 
 /// Candidates kept in an answer's `candidates`, best first.
@@ -194,6 +194,13 @@ impl Bidder {
             others,
             artificial: step.artificial,
             forcing,
+            trump: now.trump.and_then(|t| match t {
+                Strain::Clubs => Some(0),
+                Strain::Diamonds => Some(1),
+                Strain::Hearts => Some(2),
+                Strain::Spades => Some(3),
+                Strain::NoTrump => None,
+            }),
         });
 
         Ok(Answer {
