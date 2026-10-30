@@ -174,7 +174,7 @@ async fn known_calls() {
 
     let b = call(&app, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
     assert_eq!(b["bid"], "1N");
-    assert_eq!(b["explanation"], "15-17 HCP, balanced");
+    assert_eq!(b["explanation"], "Notrump opening: 15-17 HCP, balanced");
     assert_eq!(b["alert"], false);
 
     let b = call(&app, 'S', 'N', "1N--", "K864.Q752.J3.A54").await;
@@ -348,4 +348,11 @@ async fn preflight_allows_authorization() {
         .unwrap()
         .to_lowercase()
         .contains("authorization"));
+}
+
+/// The card the service plays live (`RBB_CARD` defaults to Brill) loads:
+/// its JSON comes through the card schema migration (bridge-card 2.0).
+#[test]
+fn brill_card_loads() {
+    Bidder::new("Brill").unwrap();
 }
