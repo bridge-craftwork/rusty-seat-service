@@ -192,6 +192,12 @@ async fn known_calls() {
         "{text}"
     );
 
+    // A transfer: announced under the ACBL, alerted under the WBF, which
+    // the service follows (no announcements).
+    let b = call(&app, 'S', 'N', "1N--", "865.KJ952.83.T42").await;
+    assert_eq!(b["bid"], "2D");
+    assert_eq!(b["alert"], true);
+
     let b = call(&app, 'N', 'N', "1N--2C--", "AQ5.KJ3.Q984.K32").await;
     assert_eq!(b["bid"], "2D");
     let b = call(&app, 'N', 'N', "1N--2C--", "AQ54.KJ3.Q98.K32").await;

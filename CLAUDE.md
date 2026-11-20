@@ -158,6 +158,9 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
   - **For local development**, run the image with Docker (see
     `bridge-craftwork-platform/droplet/docker-compose.yml`, service `ben`, for
     the exact command line and config).
+- **Alerts** follow the WBF (`Engine::with_regulator(Regulator::Wbf)`,
+  Rick 2026-11-20): artificial calls alerted, no announcements. The engine
+  takes them from the pack's `alerts.toml`, falling back to the rule's flag.
 - **Explanations** come from the engine: the step of our call in the auction
   re-read with it, as `step.announcement_for(Audience::Brill)` (lengths in
   digits, a transfer's suit named, no negated "forcing"; rusty-bidding-bot
