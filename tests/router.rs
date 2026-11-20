@@ -174,7 +174,12 @@ async fn known_calls() {
 
     let b = call(&app, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
     assert_eq!(b["bid"], "1N");
-    assert_eq!(b["explanation"], "Notrump opening: 15-17 HCP, balanced");
+    let text = b["explanation"].as_str().unwrap();
+    assert!(text.starts_with("Notrump opening"), "{text}");
+    assert!(
+        text.contains("15-17 HCP") && text.contains("balanced"),
+        "{text}"
+    );
     assert_eq!(b["alert"], false);
 
     let b = call(&app, 'S', 'N', "1N--", "K864.Q752.J3.A54").await;
@@ -193,8 +198,9 @@ async fn known_calls() {
     assert_eq!(b["bid"], "2S");
 }
 
-/// A hand no rule covers passes, and the opponents are told "Pass", not the
-/// engine's "No rule applies". The hand is board 90000103 of Brill's round
+/// A hand no rule covers passes, and the opponents are told what the pass
+/// shows as partner reads it ("No opening bid; 0-11 HCP", or "Pass" when
+/// no rule reads it either), never the engine's "No rule applies". The hand is board 90000103 of Brill's round
 /// robin (10 HCP and seven clubs, second seat; rusty-bidding-bot ticket
 /// 2026-10-09/01). Once a rule opens it the check has nothing to test: find
 /// another hand with no rule.
@@ -206,7 +212,7 @@ async fn no_rule_pass_says_pass() {
     assert!(!text.contains("No rule"), "{text}");
     if b.get("rule").is_none() {
         assert_eq!(b["bid"], "--");
-        assert!(text.starts_with("Pass"), "{text}");
+        assert!(!text.is_empty(), "{text}");
     }
 }
 
@@ -355,4 +361,35 @@ async fn preflight_allows_authorization() {
 #[test]
 fn brill_card_loads() {
     Bidder::new("Brill").unwrap();
+}
+
+/// `meanings` (seat-api §3, §5): the opponents' entries are read, partner's
+/// never, and an unreadable value is no error. What a meaning does to the
+/// reading is the engine's (rusty-bidding-bot `tests/meanings.rs`).
+#[tokio::test]
+async fn meanings_read_partners_ignored() {
+    let app = router().await;
+    let hand = "K864.Q752.J3.A54";
+    let ask = |meanings: &str| {
+        format!(
+            "/bid?seat=S&dealer=N&vul=None&ctx=1N2D&hand={hand}&meanings={}",
+            enc(meanings)
+        )
+    };
+    let (status, _, plain) = get_json(&app, &ask(r#"["",""]"#)).await;
+    assert_eq!(status, StatusCode::OK, "{plain}");
+
+    // Partner's 1NT described differently: nothing changes.
+    let (_, _, partner) = get_json(&app, &ask(r#"["Natural, 10-12 HCP",""]"#)).await;
+    assert_eq!(partner["bid"], plain["bid"]);
+    assert_eq!(partner["explanation"], plain["explanation"]);
+
+    // The opponents' 2D announced: accepted and answered.
+    let (status, _, heard) = get_json(&app, &ask(r#"["","Cappelletti: both majors"]"#)).await;
+    assert_eq!(status, StatusCode::OK, "{heard}");
+    assert!(heard["bid"].is_string());
+
+    let (status, _, bad) = get_json(&app, &ask("not json")).await;
+    assert_eq!(status, StatusCode::OK, "{bad}");
+    assert_eq!(bad["bid"], plain["bid"]);
 }

@@ -12,9 +12,10 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Context};
 use bridge_card::Card;
-use bridge_types::{Auction, Strain};
-use rbb_engine::explain::{self, Shown};
-use rbb_engine::{side, Engine, Forcing, RuleSet};
+use bridge_types::Auction;
+use rbb_engine::explain::{self, Audience};
+use rbb_engine::meanings::Meanings;
+use rbb_engine::{side, Engine, RuleSet};
 use serde::Serialize;
 
 use crate::query::{ctx_token, BadRequest, BidQuery};
@@ -71,16 +72,12 @@ impl Bidder {
     /// Compiles the embedded rules and makes the default engine, so the
     /// first request does not pay for it.
     pub fn new(default_card: &str) -> anyhow::Result<Self> {
-        let rules = rbb_engine::compile_rules(
-            rbb_assets::MANIFEST,
-            rbb_assets::FIELDS,
-            rbb_assets::BBSA_MAP,
-            rbb_assets::RULE_FILES.iter().copied(),
-        )
-        .map_err(|errors| {
-            let lines: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
-            anyhow!("embedded rules do not compile:\n{}", lines.join("\n"))
-        })?;
+        let rules = rbb_engine::compile_snapshot(rbb_assets::PACK.1, rbb_assets::PACK.0).map_err(
+            |errors| {
+                let lines: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+                anyhow!("embedded rules do not compile:\n{}", lines.join("\n"))
+            },
+        )?;
         let bidder = Bidder {
             rules,
             default_card: default_card.to_string(),
@@ -148,7 +145,10 @@ impl Bidder {
         };
         let engine = self.engine(ns, ew)?;
 
-        let d = engine.bid(&q.hand, q.dealer, q.vul, q.scoring, &q.calls);
+        // The opponents' announced meanings (seat-api §5): a convention name
+        // the rules know switches it on in their card, other text says what
+        // an otherwise unread call shows. Partner's entries are never read.
+        let d = engine.bid_with(&q.hand, q.dealer, q.vul, q.scoring, &q.calls, &q.meanings);
         let mut auction = Auction::new(q.dealer);
         for c in &q.calls {
             auction.add_call(c.clone());
@@ -160,48 +160,27 @@ impl Bidder {
             )));
         }
 
-        // What the call shows to the table: the auction read with it.
+        // What the call shows to the table: the auction read with it, as
+        // this seat heard it, written for the robots' parsers
+        // (`Audience::Brill`: lengths in digits, the transfer's suit, no
+        // negated "forcing").
         let mut calls = q.calls.clone();
         calls.push(d.call.clone());
-        let read = engine.interpret(q.dealer, q.vul, q.scoring, &calls);
+        let mut heard = q.meanings.clone();
+        if !heard.is_empty() {
+            heard.push(String::new());
+        }
+        let read = engine.interpret_with(
+            q.dealer,
+            q.vul,
+            q.scoring,
+            &calls,
+            &Meanings::heard_by(q.seat, heard),
+        );
         let Some(step) = read.steps.last() else {
             return Err(BidError::Engine("the engine read no calls".into()));
         };
-        let before = &d.auction.position;
-        let after = &read.position;
-        let seat = q.seat.to_index();
-        let others = [1, 2, 3].map(|k| &after.knowledge[(seat + k) % 4]);
-        let (was, now) = (before.side_state(q.seat), after.side_state(q.seat));
-        let forcing = if now.forcing_by == Some(q.seat)
-            && (was.forcing_by != Some(q.seat) || was.forcing != now.forcing)
-        {
-            now.forcing
-        } else {
-            Forcing::None
-        };
-        // With no rule for the hand the engine passes, and its text for that
-        // ("No rule applies") is about the engine, not the hand: the
-        // opponents are told "Pass" and what the pass shows.
-        let description = if d.rule.is_none() && d.call.is_pass() {
-            "Pass"
-        } else {
-            d.explanation.as_str()
-        };
-        let explanation = explain::explanation(&Shown {
-            description,
-            before: &before.knowledge[seat],
-            after: &after.knowledge[seat],
-            others,
-            artificial: step.artificial,
-            forcing,
-            trump: now.trump.and_then(|t| match t {
-                Strain::Clubs => Some(0),
-                Strain::Diamonds => Some(1),
-                Strain::Hearts => Some(2),
-                Strain::Spades => Some(3),
-                Strain::NoTrump => None,
-            }),
-        });
+        let explanation = step.announcement_for(Audience::Brill);
 
         Ok(Answer {
             bid: ctx_token(&d.call),

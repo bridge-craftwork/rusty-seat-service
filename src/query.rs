@@ -58,11 +58,17 @@ pub struct BidQuery {
     pub board: Option<String>,
     /// A stock card name, overriding the service's default (our extra, §11).
     pub card: Option<String>,
+    /// The opponents' announced meanings (§3, §5), one per `ctx` call, `""`
+    /// where none was given or it was withheld. Empty when the parameter is
+    /// absent or unreadable: unknown, not "all natural".
+    pub meanings: Vec<String>,
 }
 
 impl BidQuery {
-    /// Reads a `/bid` query. `meanings` and `partnerMeanings` are accepted
-    /// and not read.
+    /// Reads a `/bid` query. `meanings` is read leniently (an unreadable
+    /// value is dropped with a warning, never a 400: it only makes the
+    /// answer better); `partnerMeanings` is ignored, since partner's
+    /// entries are never used.
     pub fn parse(params: &Params) -> Result<Self> {
         let hand = parse_hand(required(params, "hand")?, "hand")?;
         let seat = parse_seat(required(params, "seat")?, "seat")?;
@@ -93,7 +99,6 @@ impl BidQuery {
             hand,
             seat,
             dealer,
-            calls,
             vul,
             scoring,
             board: first_of(params, &["board", "dealno"]).map(str::to_string),
@@ -101,8 +106,31 @@ impl BidQuery {
                 .get("card")
                 .map(|c| c.trim().to_string())
                 .filter(|c| !c.is_empty()),
+            meanings: params
+                .get("meanings")
+                .map(|m| parse_meanings(m, calls.len()))
+                .unwrap_or_default(),
+            calls,
         })
     }
+}
+
+/// `meanings`: a JSON array of strings index-aligned with `ctx`. Kept
+/// aligned: a short array is padded with `""`, a long one cut, a non-string
+/// entry read as `""`. Not an array at all: nothing.
+pub fn parse_meanings(text: &str, calls: usize) -> Vec<String> {
+    let Ok(serde_json::Value::Array(items)) = serde_json::from_str::<serde_json::Value>(text)
+    else {
+        tracing::warn!(event = "meanings_unreadable", meanings = %text);
+        return Vec::new();
+    };
+    let mut out: Vec<String> = items
+        .into_iter()
+        .map(|v| v.as_str().map(|s| s.trim().to_string()).unwrap_or_default())
+        .take(calls)
+        .collect();
+    out.resize(calls, String::new());
+    out
 }
 
 /// `N`, `E`, `S` or `W` (lowercase accepted).
@@ -432,11 +460,28 @@ mod tests {
     }
 
     #[test]
-    fn bid_query_meanings_ignored() {
+    fn bid_query_meanings_unreadable() {
         let mut p = s8_south();
         p.insert("meanings".into(), r#"["","not json"#.into());
         p.insert("partnerMeanings".into(), "true".into());
-        assert!(BidQuery::parse(&p).is_ok());
+        let q = BidQuery::parse(&p).unwrap();
+        assert!(q.meanings.is_empty());
+    }
+
+    #[test]
+    fn bid_query_meanings_aligned() {
+        let mut p = s8_south();
+        p.insert("meanings".into(), r#"["5+ spades, 12-21 HCP"]"#.into());
+        let q = BidQuery::parse(&p).unwrap();
+        assert_eq!(
+            q.meanings,
+            vec!["5+ spades, 12-21 HCP".to_string(), String::new()]
+        );
+        assert_eq!(
+            parse_meanings(r#"["a", 3, "b", "c"]"#, 2),
+            vec!["a".to_string(), String::new()]
+        );
+        assert!(BidQuery::parse(&s8_south()).unwrap().meanings.is_empty());
     }
 
     #[test]
