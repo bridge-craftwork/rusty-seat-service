@@ -135,9 +135,13 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
     side that is to call; the other side keeps `RBB_CARD`. An unknown name is
     a 400 listing the stock cards, never a silent fallback. One engine is
     kept per (N-S card, E-W card) pair (`src/bidder.rs`).
-  - `meanings`: ignore it at first, and say so in §11.5. Using it later means
-    adjusting how we read the opponents' calls, which is engine work in
-    rusty-bidding-bot.
+  - `meanings` is read (#6, 2026-11-20): `query::parse_meanings` keeps it
+    aligned with `ctx` (padded, cut; unreadable is a warning, never a 400),
+    and `Engine::bid_with` / `interpret_with` use it. A convention name the
+    pack's `announced-names.toml` knows switches it on in the opponents'
+    card; other text says what an otherwise unread call shows. The engine
+    reads only the opponents' entries (`Meanings::heard_by`), so
+    `partnerMeanings` is ignored. Answer §11.5 with that.
 - **`/lead`, `/play`**: forward the query string to `BEN_URL`, and return
   BEN's status and JSON as they are, keeping `card` and dropping nothing.
   - **BEN reads the scoring from `tournament` only** (checked 2026-10-06:
@@ -154,7 +158,13 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
   - **For local development**, run the image with Docker (see
     `bridge-craftwork-platform/droplet/docker-compose.yml`, service `ben`, for
     the exact command line and config).
-- **Explanations** (`src/explain.rs`): the rule's description, then `; ` and
+- **Explanations** come from the engine: the step of our call in the auction
+  re-read with it, as `step.announcement_for(Audience::Brill)` (lengths in
+  digits, a transfer's suit named, no negated "forcing"; rusty-bidding-bot
+  #98). It is the table's text, the one partner reads it by, so a pass no
+  rule chose is explained as partner reads it ("No opening bid; 0-11 HCP").
+  What follows describes the text it builds on:
+- The rule's description, then `; ` and
   what the call showed that the description does not already say, e.g.
   "5+ spades; 10-21 HCP", "Stayman: asks for a 4-card major; artificial,
   forcing", "Jacoby 2NT: 4+ spades, game forcing; 13+ support points,
