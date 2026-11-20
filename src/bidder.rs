@@ -15,7 +15,7 @@ use bridge_card::Card;
 use bridge_types::Auction;
 use rbb_engine::explain::{self, Audience};
 use rbb_engine::meanings::Meanings;
-use rbb_engine::{side, Engine, RuleSet};
+use rbb_engine::{side, Engine, Regulator, RuleSet};
 use serde::Serialize;
 
 use crate::query::{ctx_token, BadRequest, BidQuery};
@@ -131,7 +131,12 @@ impl Bidder {
         } else {
             self.load_card(ew)?
         };
-        let engine = Arc::new(Engine::new(&ns_card, &ew_card, &self.rules));
+        // Alerts as the WBF has them (Rick, 2026-11-20): every artificial
+        // call alerted, nothing announced. The robots read the text of
+        // every call anyway; the flag follows the international rule.
+        let engine = Arc::new(
+            Engine::new(&ns_card, &ew_card, &self.rules).with_regulator(Regulator::Wbf),
+        );
         engines.insert(key, engine.clone());
         Ok(engine)
     }
