@@ -55,6 +55,24 @@ Rick's entry mail).
   Since we are entered in live events, pin a `vX.Y.Z` tag before changing
   anything that matters.
 
+**What is running (2026-11-27, branch `version-tracking`).** `GET /version`
+(public, and the same fields in `GET /`) names the service's commit
+(`git_describe`, `git_sha`: Docker build args from CI, "unknown" in a
+local `docker build` without them), the image tag (`IMAGE_TAG`, baked by
+CI, set by compose), rusty-bidding-bot (`rbb_version`, `rbb_tag`,
+`rbb_commit`) and convention-card (`convention_card_tag`/`_commit`), both
+read from Cargo.lock by `build.rs`, the rule pack (`pack_id` =
+`rbb_assets::PACK_ID`, `pack_source_commit` from pack.json), the card, and
+BEN (`ben_image`, `ben_version`: env `BEN_IMAGE`/`BEN_VERSION`, which the
+platform compose sets from the one image reference the `ben` service runs;
+BEN itself exposes no version, `/version` there is a 404). Each start-up
+whose versions differ from the last row adds a row to the SQLite
+`deployments` table (`src/db/deployments.rs`); `GET
+/deployments?key=<DASHBOARD_SECRET>` returns them oldest first.
+rusty-bidding-bot's `probes/tools/brill_deployments.py` reads that over ssh
+into the Brill dashboard's `probes/brill-deployments.toml`. CI labels the
+image `org.opencontainers.image.revision`/`version`.
+
 **`scripts/conformance.py <base-url>`** runs §9 the way Brill drives a server:
 every seat bid in turn with the opponents' `meanings`, every card of the play
 checked (held, unplayed, follows suit, dummy asked of declarer), IMP and MP

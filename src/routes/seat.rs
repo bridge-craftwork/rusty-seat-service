@@ -35,12 +35,10 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// `GET /` (§4: answers 200): the service, its card and the versions
+/// running, as `/version` has them.
 async fn root(State(state): State<SharedState>) -> Json<serde_json::Value> {
-    Json(json!({
-        "service": "rusty-seat-service",
-        "version": state.version,
-        "card": state.bidder.default_card(),
-    }))
+    Json(crate::routes::version::version_json(&state))
 }
 
 async fn bid(

@@ -87,7 +87,11 @@ _colima-up:
 #
 # Prereq: `colima start --vz-rosetta` (one-time; persists across reboots).
 build: _colima-up
-    docker buildx --builder colima build {{SIBLING_CONTEXTS}} --platform linux/amd64 -t {{IMAGE}}:dev --load .
+    docker buildx --builder colima build {{SIBLING_CONTEXTS}} --platform linux/amd64 \
+        --build-arg GIT_SHA=$(git rev-parse HEAD) \
+        --build-arg GIT_DESCRIBE=$(git describe --tags --always --dirty) \
+        --build-arg IMAGE_TAG=dev \
+        -t {{IMAGE}}:dev --load .
 
 # Push the dev image to ghcr.io.
 push: build

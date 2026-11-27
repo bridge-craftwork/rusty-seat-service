@@ -32,6 +32,9 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Tags for `git describe` (the version /version reports).
+          fetch-depth: 0
 
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
@@ -48,14 +51,27 @@ jobs:
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF#refs/tags/}"
             echo "tags=ghcr.io/${OWNER}/${REPO}:${VERSION},ghcr.io/${OWNER}/${REPO}:latest" >> "$GITHUB_OUTPUT"
+            echo "image_tag=${VERSION}" >> "$GITHUB_OUTPUT"
           else
             echo "tags=ghcr.io/${OWNER}/${REPO}:main" >> "$GITHUB_OUTPUT"
+            echo "image_tag=main" >> "$GITHUB_OUTPUT"
           fi
+          echo "describe=$(git describe --tags --always --dirty)" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v5
         with:
           context: .
           platforms: linux/amd64
           push: true
           tags: ${{ steps.tags.outputs.tags }}
+          # Baked into the binary and the image for /version (Dockerfile ARGs;
+          # the Dockerfile also sets the OCI revision/version labels from them).
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+            GIT_DESCRIBE=${{ steps.tags.outputs.describe }}
+            IMAGE_TAG=${{ steps.tags.outputs.image_tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ steps.tags.outputs.describe }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

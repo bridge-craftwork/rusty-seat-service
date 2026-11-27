@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use rusty_seat_service::{app, bidder::Bidder, config, db, observability, AppState};
+use rusty_seat_service::{
+    app, bidder::Bidder, config, db, observability, version::Versions, AppState,
+};
 
 /// Longest wait for BEN; Brill allows 5 minutes a request (§6).
 const BEN_TIMEOUT: Duration = Duration::from_secs(290);
@@ -27,6 +29,21 @@ async fn main() -> Result<()> {
         "rules compiled, default engine made"
     );
 
+    // What is running, recorded when it differs from the last start-up.
+    let versions = Versions::from_env(&cfg.rbb_card);
+    match db::deployments::record_if_changed(&db, &versions, chrono::Utc::now()).await? {
+        Some(row) => tracing::info!(
+            event = "deployment_recorded",
+            started_at = %row.started_at,
+            versions = %serde_json::to_string(&versions)?,
+            "new versions recorded"
+        ),
+        None => tracing::info!(
+            event = "deployment_unchanged",
+            "same versions as the last start-up"
+        ),
+    }
+
     let state = Arc::new(AppState {
         started_at: Instant::now(),
         version: env!("CARGO_PKG_VERSION"),
@@ -35,6 +52,7 @@ async fn main() -> Result<()> {
         bidder: Arc::new(bidder),
         http: reqwest::Client::builder().timeout(BEN_TIMEOUT).build()?,
         ben_url: cfg.ben_url.clone(),
+        versions,
     });
 
     let addr = format!("0.0.0.0:{}", cfg.port);
