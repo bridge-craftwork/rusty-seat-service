@@ -162,13 +162,30 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
     `partnerMeanings` is ignored. Answer §11.5 with that.
 - **`/lead`, `/play`**: forward the query string to `BEN_URL`, and return
   BEN's status and JSON as they are, keeping `card` and dropping nothing.
-  - **BEN reads the scoring from `tournament` only** (checked 2026-10-06:
-    `matchtype=MP` leaves it on IMPs; `tournament=MP` switches it to `NN-MP`).
-    So when the request has `matchtype` or `scoring` and no `tournament`, we
-    append `tournament=MP|IMP`; nothing else in the query is touched.
+  - **BEN up to 0.8.8.7 reads the scoring from `tournament` only** (checked
+    2026-10-06: `matchtype=MP` leaves it on IMPs; `tournament=MP` switches it
+    to `NN-MP`). So when the request has `matchtype` or `scoring` and no
+    `tournament`, we append `tournament=MP|IMP`; nothing else in the query is
+    touched. From 0.8.8.8 BEN reads all three names per request with
+    `matchtype` first (its `parse_matchtype`), so the append is harmless
+    there. Checked on 0.9.0.5 (2026-11-27): `matchtype=MP` and
+    `tournament=MP` give BEN's MP lead (`who`: "Simulation (Tricks DD)"),
+    IMP and no scoring give the IMP one ("make/set DD"), and a request with
+    no scoring after an MP one is IMP again.
+  - Up to 0.8.8.7, `tournament` also changed BEN's shared setting, so a
+    request without it was scored as whatever the previous request set
+    (bridge-table-service's bots send none, so they got MP after one of our
+    MP boards). Fixed in 0.8.8.8.
   - BEN unreachable is a 502 with an `error`, never a substitute card.
-  - **BEN** is `ghcr.io/lorserker/ben-play:0.8.7.7`, running `gameapi.py`. It
-    serves the same contract, so forwarding is all it takes.
+  - **BEN** is `ghcr.io/lorserker/ben-play:0.9.0.5` since 2026-11-27
+    (platform compose; 0.8.8.7 before, 0.8.8.8 never ran on the droplet),
+    running `gameapi.py` with `Robots/speed_TF2.conf` and a systems.conf cut
+    to `21GF-GIB` (memory). It serves the same contract, so forwarding is
+    all it takes. Since 0.9.0.5 BEN refuses a malformed request with a 400
+    and an `error` (a hand or dummy that is not 13 different cards, a
+    missing seat/dealer/dummy, an unknown `vul`) and answers `boardOver`
+    for a passed-out board; we pass those through as they are. Requests
+    from `bridge-net` (private addresses) are exempt from its rate limits.
   - **On the droplet** it is the `ben` service on `bridge-net`
     (`127.0.0.1:8003` on the host). Its public hostname
     `ben.bridge-craftwork.com` is exposed and answers `/lead` and `/play`, so
