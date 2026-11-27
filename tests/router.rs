@@ -16,7 +16,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use rusty_seat_service::{app, bidder::Bidder, db, AppState};
+use rusty_seat_service::{app, bidder::Bidder, db, version::Versions, AppState};
 
 fn bidder() -> Arc<Bidder> {
     static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
@@ -39,12 +39,25 @@ async fn fake_ben() -> String {
     format!("http://{addr}")
 }
 
-async fn router() -> Router {
-    let path = std::env::temp_dir().join(format!(
-        "rusty-seat-test-{}-{:?}.db",
+/// A fresh database file for one test.
+fn db_path(tag: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!(
+        "rusty-seat-test-{tag}-{}-{:?}.db",
         std::process::id(),
         std::thread::current().id()
-    ));
+    ))
+}
+
+fn test_versions() -> Versions {
+    Versions::new("21GF-GIB", |k| match k {
+        "BEN_IMAGE" => Some("ghcr.io/lorserker/ben-play:0.8.8.7".into()),
+        "IMAGE_TAG" => Some("main".into()),
+        _ => None,
+    })
+}
+
+async fn router() -> Router {
+    let path = db_path("router");
     let state = Arc::new(AppState {
         started_at: Instant::now(),
         version: "test",
@@ -53,6 +66,7 @@ async fn router() -> Router {
         bidder: bidder(),
         http: reqwest::Client::new(),
         ben_url: fake_ben().await,
+        versions: test_versions(),
     });
     app(state)
 }
@@ -103,9 +117,93 @@ fn auction_over(ctx: &str) -> bool {
 #[tokio::test]
 async fn root_answers_with_cors() {
     let app = router().await;
-    let (status, cors, _) = get_json(&app, "/").await;
+    let (status, cors, body) = get_json(&app, "/").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(cors.as_deref(), Some("*"));
+    assert_eq!(body["service"], "rusty-seat-service");
+    assert_eq!(body["card"], "21GF-GIB");
+    assert_eq!(body["ben_version"], "0.8.8.7");
+}
+
+/// `/version` names what is running: the service's build, the engine, the
+/// rule pack, the card and BEN.
+#[tokio::test]
+async fn version_names_what_runs() {
+    let app = router().await;
+    let (status, cors, body) = get_json(&app, "/version").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cors.as_deref(), Some("*"));
+    for key in [
+        "git_describe",
+        "git_sha",
+        "image_tag",
+        "rbb_version",
+        "rbb_tag",
+        "rbb_commit",
+        "convention_card_tag",
+        "convention_card_commit",
+        "pack_id",
+        "pack_source_commit",
+        "card",
+        "ben_image",
+        "ben_version",
+        "uptime_seconds",
+    ] {
+        assert!(!body[key].is_null(), "/version lacks {key}: {body}");
+    }
+    assert_eq!(body["image_tag"], "main");
+    assert_eq!(body["ben_image"], "ghcr.io/lorserker/ben-play:0.8.8.7");
+    assert_ne!(body["rbb_version"], "unknown");
+    assert_ne!(body["pack_id"], "unknown");
+}
+
+/// The history is behind the dashboard key, and a start-up records a row
+/// only when the versions change.
+#[tokio::test]
+async fn deployments_are_recorded_on_change() {
+    use chrono::{TimeZone, Utc};
+    use db::deployments::{all, record_if_changed};
+
+    let path = db_path("deployments");
+    let _ = std::fs::remove_file(&path);
+    let pool = db::open(path.to_str().unwrap()).await.unwrap();
+    let first = test_versions();
+    let day = |d| Utc.with_ymd_and_hms(2026, 11, d, 12, 0, 0).unwrap();
+
+    let row = record_if_changed(&pool, &first, day(1)).await.unwrap();
+    assert_eq!(row.unwrap().started_at, "2026-11-01T12:00:00Z");
+    // A restart of the same build: nothing new.
+    assert!(record_if_changed(&pool, &first, day(2))
+        .await
+        .unwrap()
+        .is_none());
+    // A new BEN: a row.
+    let mut second = first.clone();
+    second.ben_image = "ghcr.io/lorserker/ben-play:0.8.8.8".into();
+    second.ben_version = "0.8.8.8".into();
+    assert!(record_if_changed(&pool, &second, day(3))
+        .await
+        .unwrap()
+        .is_some());
+    // Back to the first versions: a row again (a rollback is a deployment).
+    assert!(record_if_changed(&pool, &first, day(4))
+        .await
+        .unwrap()
+        .is_some());
+    let rows = all(&pool).await.unwrap();
+    let bens: Vec<&str> = rows
+        .iter()
+        .map(|r| r.versions.ben_version.as_str())
+        .collect();
+    assert_eq!(bens, ["0.8.8.7", "0.8.8.8", "0.8.8.7"]);
+
+    // The route: 401 without the key, the rows with it.
+    let app = router().await;
+    let (status, _, _) = get_json(&app, "/deployments").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _, body) = get_json(&app, "/deployments?key=test").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["deployments"].is_array(), "{body}");
 }
 
 /// §8 and §9: every seat of the board is asked in turn, each answer is
@@ -326,6 +424,7 @@ async fn ben_down_is_an_error() {
         http: reqwest::Client::new(),
         // Nothing listens on port 9 (discard).
         ben_url: "http://127.0.0.1:9".into(),
+        versions: test_versions(),
     });
     let app = app(state);
     let (status, cors, body) = get_json(&app, "/lead?seat=E").await;

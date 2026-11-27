@@ -3,6 +3,8 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::SqlitePool;
 use std::str::FromStr;
 
+pub mod deployments;
+
 pub async fn open(path: &str) -> Result<SqlitePool> {
     if let Some(parent) = std::path::Path::new(path).parent() {
         std::fs::create_dir_all(parent).ok();
@@ -33,6 +35,23 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
         CREATE INDEX IF NOT EXISTS idx_events_event ON events(event);
+        CREATE TABLE IF NOT EXISTS deployments (
+            id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+            started_at             TEXT NOT NULL,
+            git_describe           TEXT NOT NULL,
+            git_sha                TEXT NOT NULL,
+            image_tag              TEXT NOT NULL,
+            rbb_version            TEXT NOT NULL,
+            rbb_tag                TEXT NOT NULL,
+            rbb_commit             TEXT NOT NULL,
+            convention_card_tag    TEXT NOT NULL,
+            convention_card_commit TEXT NOT NULL,
+            pack_id                TEXT NOT NULL,
+            pack_source_commit     TEXT NOT NULL,
+            card                   TEXT NOT NULL,
+            ben_image              TEXT NOT NULL,
+            ben_version            TEXT NOT NULL
+        );
         "#,
     )
     .execute(pool)

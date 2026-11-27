@@ -18,6 +18,7 @@ pub mod db;
 pub mod observability;
 pub mod query;
 pub mod routes;
+pub mod version;
 
 pub struct AppState {
     pub started_at: Instant,
@@ -28,6 +29,8 @@ pub struct AppState {
     /// For forwarding /lead and /play.
     pub http: reqwest::Client,
     pub ben_url: String,
+    /// What is running (`/version`, `/`, the `deployments` table).
+    pub versions: version::Versions,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -46,6 +49,7 @@ pub fn app(state: SharedState) -> Router {
         .merge(routes::health::router())
         .merge(routes::metrics::router())
         .merge(routes::dashboard::router())
+        .merge(routes::version::router())
         .layer(middleware::from_fn(observability::metrics::track))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
