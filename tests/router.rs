@@ -123,6 +123,29 @@ async fn root_answers_with_cors() {
     assert_eq!(body["service"], "rusty-seat-service");
     assert_eq!(body["card"], "21GF-GIB");
     assert_eq!(body["ben_version"], "0.8.8.7");
+    // What the host asks of every engine (seat-api §4): the build answering,
+    // and the players by seat on every request.
+    assert_eq!(body["engine"], "Rusty");
+    assert_eq!(body["version"], body["rbb_version"]);
+    assert!(
+        body["build"].as_str().unwrap().starts_with("rbb "),
+        "{body}"
+    );
+    assert_eq!(body["service_version"], "test");
+    assert_eq!(body["players"], true);
+}
+
+/// The players (seat-api §3) are read and do not change the call.
+#[tokio::test]
+async fn players_accepted() {
+    let app = router().await;
+    let plain = s8_bid('S', "1S--");
+    let (_, _, a) = get_json(&app, &plain).await;
+    let named =
+        format!("{plain}&north=Brill&east=WBridge5&south=Rusty&west=WBridge5&event=Robot%20match");
+    let (status, _, b) = get_json(&app, &named).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(a["bid"], b["bid"]);
 }
 
 /// `/version` names what is running: the service's build, the engine, the

@@ -62,6 +62,63 @@ pub struct BidQuery {
     /// where none was given or it was withheld. Empty when the parameter is
     /// absent or unreadable: unknown, not "all natural".
     pub meanings: Vec<String>,
+    /// Who sits where, and the event (§3, *Players*), when the host sends
+    /// them: we ask for them in `GET /` (`"players": true`).
+    pub players: Players,
+}
+
+/// The players by compass seat and the event (§3, *Players*): the names a
+/// PBN puts in `[North]`..`[West]` and `[Event]`. Free-text labels, not
+/// identifiers; a seat the host cannot name is `None`. Allowed information
+/// at the table, like the opponents' card: kept for the records now, and
+/// for reading each opponent by who it is (its doubling skill) later.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Players {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub north: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub east: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub south: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub west: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event: Option<String>,
+}
+
+impl Players {
+    /// From a request's `north`, `east`, `south`, `west` and `event`
+    /// (trimmed; empty is absent). Never an error: they only label.
+    pub fn parse(params: &Params) -> Self {
+        let get = |name: &str| {
+            params
+                .get(name)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        Players {
+            north: get("north"),
+            east: get("east"),
+            south: get("south"),
+            west: get("west"),
+            event: get("event"),
+        }
+    }
+
+    /// The name in `seat`, if the host sent one.
+    pub fn at(&self, seat: Direction) -> Option<&str> {
+        match seat {
+            Direction::North => self.north.as_deref(),
+            Direction::East => self.east.as_deref(),
+            Direction::South => self.south.as_deref(),
+            Direction::West => self.west.as_deref(),
+        }
+    }
+
+    /// Whether the host named anyone.
+    pub fn is_empty(&self) -> bool {
+        self == &Players::default()
+    }
 }
 
 impl BidQuery {
@@ -110,6 +167,7 @@ impl BidQuery {
                 .get("meanings")
                 .map(|m| parse_meanings(m, calls.len()))
                 .unwrap_or_default(),
+            players: Players::parse(params),
             calls,
         })
     }
@@ -541,5 +599,32 @@ mod tests {
         let q = BidQuery::parse(&p).unwrap();
         assert_eq!(q.scoring, ScoringMethod::IMP);
         assert_eq!(q.board, None);
+    }
+
+    #[test]
+    fn bid_query_players() {
+        let q = BidQuery::parse(&s8_south()).unwrap();
+        assert!(q.players.is_empty());
+        let mut p = s8_south();
+        for (k, v) in [
+            ("north", "Brill"),
+            ("east", " WBridge5 "),
+            ("south", "Rusty"),
+            ("west", ""),
+            ("event", "Robot match"),
+        ] {
+            p.insert(k.into(), v.into());
+        }
+        let q = BidQuery::parse(&p).unwrap();
+        assert_eq!(q.players.at(Direction::North), Some("Brill"));
+        assert_eq!(q.players.at(Direction::East), Some("WBridge5"));
+        assert_eq!(q.players.at(Direction::South), Some("Rusty"));
+        // An empty name is a seat the host could not name.
+        assert_eq!(q.players.at(Direction::West), None);
+        assert_eq!(q.players.event.as_deref(), Some("Robot match"));
+        assert_eq!(
+            serde_json::to_value(&q.players).unwrap(),
+            serde_json::json!({"north": "Brill", "east": "WBridge5", "south": "Rusty", "event": "Robot match"})
+        );
     }
 }

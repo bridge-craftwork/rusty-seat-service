@@ -82,6 +82,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-10-16: plays the Brill card.** Pinned to rusty-bidding-bot v0.9.0 and convention-card v0.9.1. The default card is `Brill` (`RBB_CARD`, also set in the platform compose file): 21GF-GIB plus what Brill actually plays, measured with rusty-bidding-bot's `brill_probe.py`, so Rusty reads its Brill partner and opponents by Brill's own system. `Bidder::load_card` prefers a stock card's JSON (`rbb_assets::card_json`); `Brill.bbsa` can't carry `general.system = brill`. Rollback: tag `v0.1.0` (image `:v0.1.0`, rbb v0.5.0); the v0.7.0 build is commit 37e324b.
 
+**2026-12-01: players and build.** `GET /` now says `"players": true`, so Brill sends `north` / `east` / `south` / `west` / `event` on every `/bid`, `/lead` and `/play` (seat-api §3, *Players*: free-text labels by compass seat). `BidQuery::players` reads them, and every `bid` event records them; the forwarded calls log them. They do not change a call yet. Later they will pick each opponent's doubling skill `p` by robot (several robots share one system name, so `theirSystem` can't). `GET /` also gives the host's `engine` ("Rusty"), `version` (rusty-bidding-bot's, which decides the calls) and `build` (rbb tag and commit, pack, this service's describe); the service's own Cargo version moved to `service_version` there (`/version` is unchanged). Nothing sends the opponents' versions yet: that would need Thorvald.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
