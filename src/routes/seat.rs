@@ -37,8 +37,28 @@ impl IntoResponse for ApiError {
 
 /// `GET /` (§4: answers 200): the service, its card and the versions
 /// running, as `/version` has them.
+/// `GET /`: what is running (as `/version`), plus what the host asks every
+/// engine for (§4): the build answering, as `engine` / `version` / `build`
+/// (`version` is the bidding engine's, rusty-bidding-bot, since that is
+/// what decides the calls; the service's own is `service_version`), and
+/// `"players": true`, so that every request names who sits where (§3).
 async fn root(State(state): State<SharedState>) -> Json<serde_json::Value> {
-    Json(crate::routes::version::version_json(&state))
+    let mut v = crate::routes::version::version_json(&state);
+    if let Some(map) = v.as_object_mut() {
+        let versions = &state.versions;
+        map.insert("service_version".into(), json!(state.version));
+        map.insert("engine".into(), json!("Rusty"));
+        map.insert("version".into(), json!(versions.rbb_version));
+        map.insert(
+            "build".into(),
+            json!(format!(
+                "rbb {} {}, pack {}, seat {}",
+                versions.rbb_tag, versions.rbb_commit, versions.pack_id, versions.git_describe
+            )),
+        );
+        map.insert("players".into(), json!(true));
+    }
+    Json(v)
 }
 
 async fn bid(
@@ -73,6 +93,7 @@ async fn bid(
         "explanation": answer.explanation,
         "rule": answer.rule,
         "ms": started.elapsed().as_millis() as u64,
+        "players": q.players,
     });
     if let Err(e) = record_event(&state.db, "bid", fields).await {
         tracing::warn!(event = "record_failed", error = %e);
@@ -159,6 +180,7 @@ async fn forward(
         ms = started.elapsed().as_millis() as u64,
         board = ?params.get("board").or(params.get("dealno")),
         seat = ?params.get("seat"),
+        players = ?crate::query::Players::parse(params),
     );
     (status, [(header::CONTENT_TYPE, content_type)], body).into_response()
 }
