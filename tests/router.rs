@@ -61,7 +61,7 @@ async fn router() -> Router {
     let state = Arc::new(AppState {
         started_at: Instant::now(),
         version: "test",
-        dashboard_secret: "test".into(),
+        dashboard_secret: Some("test".into()),
         db: db::open(path.to_str().unwrap()).await.unwrap(),
         bidder: bidder(),
         http: reqwest::Client::new(),
@@ -434,7 +434,7 @@ async fn ben_down_is_an_error() {
     let state = Arc::new(AppState {
         started_at: Instant::now(),
         version: "test",
-        dashboard_secret: "test".into(),
+        dashboard_secret: Some("test".into()),
         db: db::open(
             std::env::temp_dir()
                 .join(format!("rusty-seat-test-down-{}.db", std::process::id()))
@@ -520,4 +520,38 @@ async fn meanings_read_partners_ignored() {
     let (status, _, bad) = get_json(&app, &ask("not json")).await;
     assert_eq!(status, StatusCode::OK, "{bad}");
     assert_eq!(bad["bid"], plain["bid"]);
+}
+
+/// With no DASHBOARD_SECRET the dashboard and the history stay shut, whatever
+/// key is sent, and the seat API still answers (the image starts with no
+/// configuration).
+#[tokio::test]
+async fn no_secret_shuts_the_dashboard() {
+    let path = db_path("no-secret");
+    let state = Arc::new(AppState {
+        started_at: Instant::now(),
+        version: "test",
+        dashboard_secret: None,
+        db: db::open(path.to_str().unwrap()).await.unwrap(),
+        bidder: bidder(),
+        http: reqwest::Client::new(),
+        ben_url: fake_ben().await,
+        versions: test_versions(),
+    });
+    let app = app(state);
+    for uri in [
+        "/dashboard",
+        "/dashboard?key=",
+        "/dashboard?key=test",
+        "/deployments?key=test",
+    ] {
+        let res = app
+            .clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{uri}");
+    }
+    let (status, _, _) = get_json(&app, "/healthz").await;
+    assert_eq!(status, StatusCode::OK);
 }

@@ -61,7 +61,7 @@ If you need to verify the built image actually runs (rare — `cargo test` cover
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `LOG_FORMAT` | `json` | `json` for prod, `pretty` for local dev |
 | `DATABASE_PATH` | `./data/rusty-seat-service.db` | SQLite file path |
-| `DASHBOARD_SECRET` | *required* | Gate for `/dashboard?key=…` |
+| `DASHBOARD_SECRET` | *unset* | Gate for `/dashboard?key=…` and `/deployments?key=…`; unset or empty turns both off (401) |
 
 ## Service-specific routes
 

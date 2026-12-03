@@ -58,6 +58,12 @@ async fn main() -> Result<()> {
     let addr = format!("0.0.0.0:{}", cfg.port);
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(event = "listening", address = %addr, ben = %cfg.ben_url, "service started");
+    if cfg.dashboard_secret.is_none() {
+        tracing::info!(
+            event = "dashboard_off",
+            "DASHBOARD_SECRET not set: /dashboard and /deployments are off"
+        );
+    }
 
     axum::serve(listener, app(state)).await?;
     Ok(())

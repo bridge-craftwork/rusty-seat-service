@@ -45,7 +45,7 @@ async fn version(State(state): State<SharedState>) -> Json<serde_json::Value> {
 }
 
 async fn history(State(state): State<SharedState>, Query(q): Query<KeyQuery>) -> Response {
-    if q.key.as_deref() != Some(state.dashboard_secret.as_str()) {
+    if !state.dashboard_key_ok(q.key.as_deref()) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
     match deployments::all(&state.db).await {
