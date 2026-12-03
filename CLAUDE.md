@@ -227,8 +227,8 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
 - **Template parts**: keep `/healthz`, `/metrics`, the JSON logs and env-var
   config (the platform's service contract). The SQLite events table and the
   `/dashboard` are optional. Logging each decision there (board, seat, ctx,
-  call, rule) would make a useful daily audit. `DASHBOARD_SECRET` is required
-  by `config.rs` as the template stands.
+  call, rule) would make a useful daily audit. `DASHBOARD_SECRET` is optional
+  (since v0.5.0): unset, `/dashboard` and `/deployments` answer 401.
   - Each `/bid` is recorded as a `bid` event (board, seat, dealer, vul,
     scoring, ctx, card, bid, alert, explanation, rule, ms). `/lead` and
     `/play` log a `forwarded` line.

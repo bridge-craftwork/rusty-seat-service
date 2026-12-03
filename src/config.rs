@@ -5,7 +5,9 @@ pub struct Config {
     pub log_level: String,
     pub log_format: String,
     pub database_path: String,
-    pub dashboard_secret: String,
+    /// The dashboard key; unset turns the dashboard and the deployment
+    /// history off, so the image starts with no configuration.
+    pub dashboard_secret: Option<String>,
     /// The stock card every seat plays unless a request names another.
     pub rbb_card: String,
     /// BEN's gameapi.py, which answers /lead and /play.
@@ -20,7 +22,8 @@ impl Config {
             log_format: env_or("LOG_FORMAT", "json"),
             database_path: env_or("DATABASE_PATH", "./data/rusty-seat-service.db"),
             dashboard_secret: std::env::var("DASHBOARD_SECRET")
-                .context("DASHBOARD_SECRET is required")?,
+                .ok()
+                .filter(|s| !s.is_empty()),
             rbb_card: env_or("RBB_CARD", "Brill"),
             ben_url: env_or("BEN_URL", "http://localhost:8085")
                 .trim_end_matches('/')

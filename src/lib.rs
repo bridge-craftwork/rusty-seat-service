@@ -23,7 +23,7 @@ pub mod version;
 pub struct AppState {
     pub started_at: Instant,
     pub version: &'static str,
-    pub dashboard_secret: String,
+    pub dashboard_secret: Option<String>,
     pub db: sqlx::SqlitePool,
     pub bidder: Arc<bidder::Bidder>,
     /// For forwarding /lead and /play.
@@ -54,4 +54,11 @@ pub fn app(state: SharedState) -> Router {
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state)
+}
+
+impl AppState {
+    /// Whether `key` opens the dashboard: never when no secret is set.
+    pub fn dashboard_key_ok(&self, key: Option<&str>) -> bool {
+        matches!((self.dashboard_secret.as_deref(), key), (Some(s), Some(k)) if s == k)
+    }
 }

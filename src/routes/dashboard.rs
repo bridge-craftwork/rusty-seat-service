@@ -19,7 +19,7 @@ pub fn router() -> Router<SharedState> {
 }
 
 async fn dashboard(State(state): State<SharedState>, Query(q): Query<DashboardQuery>) -> Response {
-    if q.key.as_deref() != Some(state.dashboard_secret.as_str()) {
+    if !state.dashboard_key_ok(q.key.as_deref()) {
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
 
