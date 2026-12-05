@@ -84,6 +84,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-12-01: players and build.** `GET /` now says `"players": true`, so Brill sends `north` / `east` / `south` / `west` / `event` on every `/bid`, `/lead` and `/play` (seat-api §3, *Players*: free-text labels by compass seat). `BidQuery::players` reads them, and every `bid` event records them; the forwarded calls log them. They do not change a call yet. Later they will pick each opponent's doubling skill `p` by robot (several robots share one system name, so `theirSystem` can't). `GET /` also gives the host's `engine` ("Rusty"), `version` (rusty-bidding-bot's, which decides the calls) and `build` (rbb tag and commit, pack, this service's describe); the service's own Cargo version moved to `service_version` there (`/version` is unchanged). Nothing sends the opponents' versions yet: that would need Thorvald.
 
+**2026-12-05: rusty-bidding-bot v0.20.0 (service v0.6.0).** Rules number 37: the bottom review and rebalance, the vulnerable preempt floor as `preempts.vul_one_honour` (on in the Brill card JSON), fourth-seat openings, step 5 doubles not over artificial calls (`last_artificial`). A Brill replay of our dailies 11-21..12-04 on the candidate: +0.24 ± 0.15 IMPs and +1.6 ± 1.0 MP points a board, no regression. Rollback: tag v0.5.0.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
