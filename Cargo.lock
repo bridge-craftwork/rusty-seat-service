@@ -139,8 +139,8 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bidspec"
-version = "0.20.0"
-source = "git+https://github.com/bridge-craftwork/rusty-bidding-bot?tag=v0.20.0#67b4556db851e0d04b70142dc6ad24e52882c3a9"
+version = "0.21.0"
+source = "git+https://github.com/bridge-craftwork/rusty-bidding-bot?rev=4c2fd5cb65a821ed076d3afba045949dc0d948fa#4c2fd5cb65a821ed076d3afba045949dc0d948fa"
 dependencies = [
  "bridge-card",
  "serde",
@@ -168,8 +168,8 @@ dependencies = [
 
 [[package]]
 name = "bridge-card"
-version = "0.27.1"
-source = "git+https://github.com/bridge-craftwork/convention-card?tag=v0.47.0#151357009af5c9d0ec1739575fd41e430f2a4328"
+version = "0.28.0"
+source = "git+https://github.com/bridge-craftwork/convention-card?tag=v0.62.0#6e4a078a65a8f9023137c28bbbae7c686b470653"
 dependencies = [
  "serde",
  "serde_json",
@@ -1321,16 +1321,16 @@ dependencies = [
 
 [[package]]
 name = "rbb-assets"
-version = "0.20.0"
-source = "git+https://github.com/bridge-craftwork/rusty-bidding-bot?tag=v0.20.0#67b4556db851e0d04b70142dc6ad24e52882c3a9"
+version = "0.21.0"
+source = "git+https://github.com/bridge-craftwork/rusty-bidding-bot?rev=4c2fd5cb65a821ed076d3afba045949dc0d948fa#4c2fd5cb65a821ed076d3afba045949dc0d948fa"
 dependencies = [
  "bridge-card",
 ]
 
 [[package]]
 name = "rbb-engine"
-version = "0.20.0"
-source = "git+https://github.com/bridge-craftwork/rusty-bidding-bot?tag=v0.20.0#67b4556db851e0d04b70142dc6ad24e52882c3a9"
+version = "0.21.0"
+source = "git+https://github.com/bridge-craftwork/rusty-bidding-bot?rev=4c2fd5cb65a821ed076d3afba045949dc0d948fa#4c2fd5cb65a821ed076d3afba045949dc0d948fa"
 dependencies = [
  "bidspec",
  "bridge-card",
