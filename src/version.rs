@@ -1,6 +1,6 @@
 //! What is running: this service's commit and image tag, the
 //! rusty-bidding-bot engine and rule pack it bids with, the card, and the
-//! BEN that plays the cards. Served by `/version` (and in `/`), and recorded
+//! card player (BEN or CardBot, whatever answers `BEN_URL`). Served by `/version` (and in `/`), and recorded
 //! in the `deployments` table at start-up whenever it changes
 //! (`db::deployments`), so the Brill results can be read against the
 //! versions in force on each day.
@@ -32,25 +32,65 @@ pub struct Versions {
     pub pack_source_commit: String,
     /// The card every seat plays unless a request names another (`RBB_CARD`).
     pub card: String,
-    /// BEN, which answers `/lead` and `/play`: its image (`BEN_IMAGE`) and
-    /// version (`BEN_VERSION`, else the image's tag). Compose sets both from
-    /// the one image reference the `ben` service runs.
-    pub ben_image: String,
-    pub ben_version: String,
+    /// The card player, which answers `/lead` and `/play` (BEN, now
+    /// CardBot): its image (`PLAYER_IMAGE`) and version (`PLAYER_VERSION`,
+    /// else the image's tag). Compose sets the image from the one reference
+    /// the `ben` service runs.
+    ///
+    /// Stored in the `deployments` table's `ben_image`/`ben_version`
+    /// columns, as before the rename, so an image from before it can still
+    /// be rolled back to on the same database.
+    #[serde(alias = "ben_image")]
+    #[sqlx(rename = "ben_image")]
+    pub player_image: String,
+    #[serde(alias = "ben_version")]
+    #[sqlx(rename = "ben_version")]
+    pub player_version: String,
+}
+
+/// The names before the card player was renamed (2026-12-07), as JSON keys
+/// and environment variables. Read and written beside the new ones for one
+/// release: remove them, with `add_legacy_aliases` and the `BEN_IMAGE` /
+/// `BEN_VERSION` fallbacks, in the release after the one that renamed them,
+/// once rusty-bidding-bot's `probes/tools/brill_deployments.py` and the
+/// platform compose use the player names.
+pub const LEGACY_ALIASES: [(&str, &str); 2] = [
+    ("ben_image", "player_image"),
+    ("ben_version", "player_version"),
+];
+
+/// Adds the old keys (`LEGACY_ALIASES`) beside the new ones in a JSON object
+/// holding the versions (`/version`, `/`, each `/deployments` row).
+pub fn add_legacy_aliases(v: &mut serde_json::Value) {
+    if let Some(map) = v.as_object_mut() {
+        for (old, new) in LEGACY_ALIASES {
+            if let Some(value) = map.get(new).cloned() {
+                map.insert(old.into(), value);
+            }
+        }
+    }
 }
 
 impl Versions {
     /// The versions of this build, with the run-time ones read through
-    /// `env` (`IMAGE_TAG`, `BEN_IMAGE`, `BEN_VERSION`).
+    /// `env` (`IMAGE_TAG`, `PLAYER_IMAGE`, `PLAYER_VERSION`; the old
+    /// `BEN_IMAGE`/`BEN_VERSION` when the new ones are not set).
     pub fn new(card: &str, env: impl Fn(&str) -> Option<String>) -> Self {
         let env = |key: &str| {
             env(key)
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
         };
-        let ben_image = env("BEN_IMAGE").unwrap_or_else(|| "unknown".into());
-        let ben_version = env("BEN_VERSION")
-            .or_else(|| image_tag_of(&ben_image))
+        // The old names are read as a pair, and only when PLAYER_IMAGE is
+        // unset, so a leftover BEN_VERSION never labels a new image.
+        let (player_image, old_version) = match env("PLAYER_IMAGE") {
+            Some(image) => (Some(image), None),
+            None => (env("BEN_IMAGE"), env("BEN_VERSION")),
+        };
+        let player_image = player_image.unwrap_or_else(|| "unknown".into());
+        let player_version = env("PLAYER_VERSION")
+            .or(old_version)
+            .or_else(|| image_tag_of(&player_image))
             .unwrap_or_else(|| "unknown".into());
         Versions {
             git_describe: env!("SEAT_GIT_DESCRIBE").into(),
@@ -64,8 +104,8 @@ impl Versions {
             pack_id: rbb_assets::PACK_ID.into(),
             pack_source_commit: pack_source_commit(rbb_assets::PACK.1),
             card: card.into(),
-            ben_image,
-            ben_version,
+            player_image,
+            player_version,
         }
     }
 
@@ -113,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn ben_version_comes_from_the_image_unless_given() {
+    fn player_version_comes_from_the_image_unless_given() {
         let env = |pairs: &'static [(&'static str, &'static str)]| {
             move |k: &str| {
                 pairs
@@ -124,26 +164,74 @@ mod tests {
         };
         let v = Versions::new(
             "Brill",
-            env(&[("BEN_IMAGE", "ghcr.io/lorserker/ben-play:0.8.8.7")]),
+            env(&[("PLAYER_IMAGE", "ghcr.io/lorserker/ben-cardbot:0.9.0.7")]),
         );
-        assert_eq!(v.ben_version, "0.8.8.7");
+        assert_eq!(v.player_version, "0.9.0.7");
         assert_eq!(v.image_tag, "unknown");
         assert_eq!(v.card, "Brill");
         let v = Versions::new(
             "Brill",
             env(&[
-                ("BEN_IMAGE", "ghcr.io/lorserker/ben-play:0.8.8.7"),
-                ("BEN_VERSION", "0.8.8.8"),
+                ("PLAYER_IMAGE", "ghcr.io/lorserker/ben-play:0.8.8.7"),
+                ("PLAYER_VERSION", "0.8.8.8"),
                 ("IMAGE_TAG", "v0.4.0"),
             ]),
         );
-        assert_eq!(v.ben_version, "0.8.8.8");
+        assert_eq!(v.player_version, "0.8.8.8");
         assert_eq!(v.image_tag, "v0.4.0");
         let v = Versions::new("Brill", env(&[]));
         assert_eq!(
-            (v.ben_image.as_str(), v.ben_version.as_str()),
+            (v.player_image.as_str(), v.player_version.as_str()),
             ("unknown", "unknown")
         );
+    }
+
+    #[test]
+    fn old_names_still_read_and_written() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| v.to_string())
+            }
+        };
+        // The old environment, as the platform compose sets it today.
+        let v = Versions::new(
+            "Brill",
+            env(&[("BEN_IMAGE", "ghcr.io/lorserker/ben-play:0.9.0.5")]),
+        );
+        assert_eq!(v.player_image, "ghcr.io/lorserker/ben-play:0.9.0.5");
+        assert_eq!(v.player_version, "0.9.0.5");
+        let v = Versions::new(
+            "Brill",
+            env(&[
+                ("BEN_IMAGE", "ghcr.io/lorserker/ben-play:0.9.0.5"),
+                ("BEN_VERSION", "0.9.0.5-fix"),
+            ]),
+        );
+        assert_eq!(v.player_version, "0.9.0.5-fix");
+        // The new names win over the old, the old version included.
+        let v = Versions::new(
+            "Brill",
+            env(&[
+                ("PLAYER_IMAGE", "ghcr.io/lorserker/ben-cardbot:0.9.0.7"),
+                ("BEN_IMAGE", "ghcr.io/lorserker/ben-play:0.9.0.5"),
+                ("BEN_VERSION", "0.9.0.5"),
+            ]),
+        );
+        assert_eq!(v.player_version, "0.9.0.7");
+        // JSON: both keys out, the old ones read back.
+        let mut json = serde_json::to_value(&v).unwrap();
+        add_legacy_aliases(&mut json);
+        assert_eq!(json["ben_image"], json["player_image"]);
+        assert_eq!(json["ben_version"], "0.9.0.7");
+        let mut old = json.clone();
+        let map = old.as_object_mut().unwrap();
+        map.remove("player_image");
+        map.remove("player_version");
+        let back: Versions = serde_json::from_value(old).unwrap();
+        assert_eq!(back, v);
     }
 
     #[test]

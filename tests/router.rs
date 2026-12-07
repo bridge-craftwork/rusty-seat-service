@@ -50,14 +50,18 @@ fn db_path(tag: &str) -> std::path::PathBuf {
 
 fn test_versions() -> Versions {
     Versions::new("21GF-GIB", |k| match k {
-        "BEN_IMAGE" => Some("ghcr.io/lorserker/ben-play:0.8.8.7".into()),
+        "PLAYER_IMAGE" => Some("ghcr.io/lorserker/ben-play:0.8.8.7".into()),
         "IMAGE_TAG" => Some("main".into()),
         _ => None,
     })
 }
 
 async fn router() -> Router {
-    let path = db_path("router");
+    router_on(db_path("router")).await
+}
+
+/// The router on the database at `path`.
+async fn router_on(path: std::path::PathBuf) -> Router {
     let state = Arc::new(AppState {
         started_at: Instant::now(),
         version: "test",
@@ -122,6 +126,8 @@ async fn root_answers_with_cors() {
     assert_eq!(cors.as_deref(), Some("*"));
     assert_eq!(body["service"], "rusty-seat-service");
     assert_eq!(body["card"], "21GF-GIB");
+    assert_eq!(body["player_version"], "0.8.8.7");
+    // The old key, for one release (version::LEGACY_ALIASES).
     assert_eq!(body["ben_version"], "0.8.8.7");
     // What the host asks of every engine (seat-api §4): the build answering,
     // and the players by seat on every request.
@@ -149,7 +155,7 @@ async fn players_accepted() {
 }
 
 /// `/version` names what is running: the service's build, the engine, the
-/// rule pack, the card and BEN.
+/// rule pack, the card and the card player.
 #[tokio::test]
 async fn version_names_what_runs() {
     let app = router().await;
@@ -168,6 +174,8 @@ async fn version_names_what_runs() {
         "pack_id",
         "pack_source_commit",
         "card",
+        "player_image",
+        "player_version",
         "ben_image",
         "ben_version",
         "uptime_seconds",
@@ -175,7 +183,8 @@ async fn version_names_what_runs() {
         assert!(!body[key].is_null(), "/version lacks {key}: {body}");
     }
     assert_eq!(body["image_tag"], "main");
-    assert_eq!(body["ben_image"], "ghcr.io/lorserker/ben-play:0.8.8.7");
+    assert_eq!(body["player_image"], "ghcr.io/lorserker/ben-play:0.8.8.7");
+    assert_eq!(body["ben_image"], body["player_image"]);
     assert_ne!(body["rbb_version"], "unknown");
     assert_ne!(body["pack_id"], "unknown");
 }
@@ -200,10 +209,10 @@ async fn deployments_are_recorded_on_change() {
         .await
         .unwrap()
         .is_none());
-    // A new BEN: a row.
+    // A new card player: a row.
     let mut second = first.clone();
-    second.ben_image = "ghcr.io/lorserker/ben-play:0.8.8.8".into();
-    second.ben_version = "0.8.8.8".into();
+    second.player_image = "ghcr.io/lorserker/ben-play:0.8.8.8".into();
+    second.player_version = "0.8.8.8".into();
     assert!(record_if_changed(&pool, &second, day(3))
         .await
         .unwrap()
@@ -216,17 +225,20 @@ async fn deployments_are_recorded_on_change() {
     let rows = all(&pool).await.unwrap();
     let bens: Vec<&str> = rows
         .iter()
-        .map(|r| r.versions.ben_version.as_str())
+        .map(|r| r.versions.player_version.as_str())
         .collect();
     assert_eq!(bens, ["0.8.8.7", "0.8.8.8", "0.8.8.7"]);
 
     // The route: 401 without the key, the rows with it.
-    let app = router().await;
+    let app = router_on(path).await;
     let (status, _, _) = get_json(&app, "/deployments").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _, body) = get_json(&app, "/deployments?key=test").await;
     assert_eq!(status, StatusCode::OK);
     assert!(body["deployments"].is_array(), "{body}");
+    let row = &body["deployments"][0];
+    assert_eq!(row["player_version"], "0.8.8.7", "{body}");
+    assert_eq!(row["ben_version"], row["player_version"], "{body}");
 }
 
 /// §8 and §9: every seat of the board is asked in turn, each answer is

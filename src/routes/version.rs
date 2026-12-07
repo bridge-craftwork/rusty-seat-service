@@ -29,6 +29,7 @@ pub fn router() -> Router<SharedState> {
 /// The versions, the service name and its Cargo version, and the uptime.
 pub fn version_json(state: &SharedState) -> serde_json::Value {
     let mut v = serde_json::to_value(&state.versions).unwrap_or_else(|_| json!({}));
+    crate::version::add_legacy_aliases(&mut v);
     if let Some(map) = v.as_object_mut() {
         map.insert("service".into(), json!("rusty-seat-service"));
         map.insert("version".into(), json!(state.version));
@@ -49,7 +50,17 @@ async fn history(State(state): State<SharedState>, Query(q): Query<KeyQuery>) ->
         return (StatusCode::UNAUTHORIZED, "unauthorized").into_response();
     }
     match deployments::all(&state.db).await {
-        Ok(rows) => Json(json!({ "deployments": rows })).into_response(),
+        Ok(rows) => {
+            let rows: Vec<serde_json::Value> = rows
+                .iter()
+                .map(|row| {
+                    let mut v = serde_json::to_value(row).unwrap_or_else(|_| json!({}));
+                    crate::version::add_legacy_aliases(&mut v);
+                    v
+                })
+                .collect();
+            Json(json!({ "deployments": rows })).into_response()
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": format!("deployments: {e}") })),

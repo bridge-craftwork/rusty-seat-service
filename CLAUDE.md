@@ -62,10 +62,17 @@ local `docker build` without them), the image tag (`IMAGE_TAG`, baked by
 CI, set by compose), rusty-bidding-bot (`rbb_version`, `rbb_tag`,
 `rbb_commit`) and convention-card (`convention_card_tag`/`_commit`), both
 read from Cargo.lock by `build.rs`, the rule pack (`pack_id` =
-`rbb_assets::PACK_ID`, `pack_source_commit` from pack.json), the card, and
-BEN (`ben_image`, `ben_version`: env `BEN_IMAGE`/`BEN_VERSION`, which the
-platform compose sets from the one image reference the `ben` service runs;
-BEN itself exposes no version, `/version` there is a 404). Each start-up
+`rbb_assets::PACK_ID`, `pack_source_commit` from pack.json), the card, and the
+card player (`player_image`, `player_version`: env
+`PLAYER_IMAGE`/`PLAYER_VERSION`, which the platform compose sets from the one
+image reference the `ben` service runs, BEN or CardBot; neither exposes a
+version, so it comes from the image tag). Until the release after the one
+that renamed them (2026-12-07), the old names are aliases: `/version`, `/`
+and `/deployments` also carry `ben_image`/`ben_version`, and `BEN_IMAGE`/
+`BEN_VERSION` are read when the new variables are unset
+(`version::LEGACY_ALIASES`; remove them together). The SQLite columns keep
+the names `ben_image`/`ben_version`, so an older image can be rolled back to
+on the same database. Each start-up
 whose versions differ from the last row adds a row to the SQLite
 `deployments` table (`src/db/deployments.rs`); `GET
 /deployments?key=<DASHBOARD_SECRET>` returns them oldest first.
