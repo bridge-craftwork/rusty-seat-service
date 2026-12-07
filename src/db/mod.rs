@@ -49,6 +49,8 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
             pack_id                TEXT NOT NULL,
             pack_source_commit     TEXT NOT NULL,
             card                   TEXT NOT NULL,
+            -- The card player (Versions::player_image/player_version); the
+            -- old names stay so an image from before the rename can read it.
             ben_image              TEXT NOT NULL,
             ben_version            TEXT NOT NULL
         );
