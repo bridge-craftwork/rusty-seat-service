@@ -4,6 +4,8 @@ Rusty Bidding Bot as a seat robot for the Brill daily events: a stateless BEN-co
 
 This service follows the [bridge-craftwork service contract](../../docs/bridge-craftwork-plan.md#23-the-service-contract): JSON logs, `/healthz`, `/metrics`, gated `/dashboard`, env-var config.
 
+**Hosting the seat yourself:** the combined image (Rusty plus BEN's CardBot in one container), [docs/combined-image.md](docs/combined-image.md).
+
 ## Local development
 
 Rust testing happens directly in cargo on the host — no container needed:
