@@ -29,6 +29,8 @@ fine for a test, not for production.
 - CardBot listens on **127.0.0.1:8085** inside the container and is never
   reached from outside; the seat service forwards `/lead` and `/play` to it
   with the query string as it came.
+  `docker ps` lists `8085/tcp` because CardBot's base image declares it;
+  nothing outside the container can reach it, so don't publish it.
 - `scripts/combined-start.sh` (the image's `CMD`) starts CardBot, waits until
   it answers (about a second), then starts the seat service. If either
   process exits, the other is stopped and the container exits, so a restart
