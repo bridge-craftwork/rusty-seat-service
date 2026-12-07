@@ -1,6 +1,7 @@
 //! The deployment history: one row per start-up whose versions differ from
 //! the last row's (`crate::version::Versions`), so a restart of the same
-//! image adds nothing and a new image, rule pack, card or BEN adds a row.
+//! image adds nothing and a new image, rule pack, card or card player adds a
+//! row.
 
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -9,6 +10,9 @@ use sqlx::SqlitePool;
 
 use crate::version::Versions;
 
+/// The card player's columns keep their names from before the rename
+/// (`ben_image`, `ben_version`; `Versions::player_image` maps to them), so
+/// an older image rolled back to reads and writes the same table.
 const COLUMNS: &str = "git_describe, git_sha, image_tag, rbb_version, rbb_tag, rbb_commit, \
      convention_card_tag, convention_card_commit, pack_id, pack_source_commit, card, \
      ben_image, ben_version";
@@ -65,8 +69,8 @@ pub async fn record_if_changed(
     .bind(&v.pack_id)
     .bind(&v.pack_source_commit)
     .bind(&v.card)
-    .bind(&v.ben_image)
-    .bind(&v.ben_version)
+    .bind(&v.player_image)
+    .bind(&v.player_version)
     .execute(db)
     .await?
     .last_insert_rowid();

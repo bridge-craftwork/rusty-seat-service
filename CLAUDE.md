@@ -62,10 +62,17 @@ local `docker build` without them), the image tag (`IMAGE_TAG`, baked by
 CI, set by compose), rusty-bidding-bot (`rbb_version`, `rbb_tag`,
 `rbb_commit`) and convention-card (`convention_card_tag`/`_commit`), both
 read from Cargo.lock by `build.rs`, the rule pack (`pack_id` =
-`rbb_assets::PACK_ID`, `pack_source_commit` from pack.json), the card, and
-BEN (`ben_image`, `ben_version`: env `BEN_IMAGE`/`BEN_VERSION`, which the
-platform compose sets from the one image reference the `ben` service runs;
-BEN itself exposes no version, `/version` there is a 404). Each start-up
+`rbb_assets::PACK_ID`, `pack_source_commit` from pack.json), the card, and the
+card player (`player_image`, `player_version`: env
+`PLAYER_IMAGE`/`PLAYER_VERSION`, which the platform compose sets from the one
+image reference the `ben` service runs, BEN or CardBot; neither exposes a
+version, so it comes from the image tag). Until the release after the one
+that renamed them (2026-12-07), the old names are aliases: `/version`, `/`
+and `/deployments` also carry `ben_image`/`ben_version`, and `BEN_IMAGE`/
+`BEN_VERSION` are read when the new variables are unset
+(`version::LEGACY_ALIASES`; remove them together). The SQLite columns keep
+the names `ben_image`/`ben_version`, so an older image can be rolled back to
+on the same database. Each start-up
 whose versions differ from the last row adds a row to the SQLite
 `deployments` table (`src/db/deployments.rs`); `GET
 /deployments?key=<DASHBOARD_SECRET>` returns them oldest first.
@@ -85,6 +92,10 @@ library only; run it against the public host before handing over the URL.
 **2026-12-01: players and build.** `GET /` now says `"players": true`, so Brill sends `north` / `east` / `south` / `west` / `event` on every `/bid`, `/lead` and `/play` (seat-api §3, *Players*: free-text labels by compass seat). `BidQuery::players` reads them, and every `bid` event records them; the forwarded calls log them. They do not change a call yet. Later they will pick each opponent's doubling skill `p` by robot (several robots share one system name, so `theirSystem` can't). `GET /` also gives the host's `engine` ("Rusty"), `version` (rusty-bidding-bot's, which decides the calls) and `build` (rbb tag and commit, pack, this service's describe); the service's own Cargo version moved to `service_version` there (`/version` is unchanged). Nothing sends the opponents' versions yet: that would need Thorvald.
 
 **2026-12-05: rusty-bidding-bot v0.20.0 (service v0.6.0).** Rules number 37: the bottom review and rebalance, the vulnerable preempt floor as `preempts.vul_one_honour` (on in the Brill card JSON), fourth-seat openings, step 5 doubles not over artificial calls (`last_artificial`). A Brill replay of our dailies 11-21..12-04 on the candidate: +0.24 ± 0.15 IMPs and +1.6 ± 1.0 MP points a board, no regression. Rollback: tag v0.5.0.
+
+**2026-12-07: rusty-bidding-bot v0.21.0 (service v0.7.0).** Rules number 38 and rule language 3: the tuning layer (the Brill card plays the `brill` profile), numeric minimum suit lengths (card schema 3.2, bridge-card v0.62.0), game at 24 vulnerable at IMPs, the Brill card items from the 2026-12-06 review (strong jump shifts over an overcall, reverse Drury, Lawrence 2/1 rebids, no fit-showing jumps, specific kings), meanings' tuning values filled. Pinned to the tag v0.21.0. Conformance (4 boards, local, BEN public) passed. Rollback: tag v0.6.0.
+
+**Service v0.7.0 also ships the combined image** (`:v0.7.0-combined`, `Dockerfile.combined`, PR #14): the seat service with BEN's CardBot (`ghcr.io/lorserker/ben-cardbot:0.9.0.7`) inside, on loopback, for Thorvald to host the Brill seat himself; he stops using our droplet. The card player's fields are `player_image`/`player_version` (PR #15; the `ben_*` names stay as aliases for this one release). Running it alone: `docs/combined-image.md`. The droplet BEN → CardBot swap (platform #36) now serves only bridge-classroom's tables.
 
 ## Why
 

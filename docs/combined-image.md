@@ -1,0 +1,104 @@
+# The combined image: Rusty and CardBot in one container
+
+`ghcr.io/bridge-craftwork/rusty-seat-service:vX.Y.Z-combined` is a complete
+Brill seat robot in a single container: Rusty answers `/bid`, and BEN's
+CardBot (`ghcr.io/lorserker/ben-cardbot:0.9.0.7`, inside the image) answers
+`/lead` and `/play`. It needs nothing else: no BEN, no droplet, no other
+service. It is public on GHCR; no login.
+
+```sh
+docker pull ghcr.io/bridge-craftwork/rusty-seat-service:v0.7.0-combined
+docker run -d --name rusty-seat --restart unless-stopped -p 8006:8006 \
+  ghcr.io/bridge-craftwork/rusty-seat-service:v0.7.0-combined
+```
+
+Then the seat API ([seat-api.txt](seat-api.txt)) is at `http://<host>:8006/`
+(`/bid`, `/lead`, `/play`, and `GET /`). Put TLS in front of it as for any
+other seat. `:latest-combined` follows the newest release;
+`:main-combined` is our development build, not for events.
+
+## Architecture
+
+**linux/amd64 only.** The CardBot image is published for amd64 only, so this
+one is too. On an Apple Silicon Mac it runs under Rosetta or QEMU emulation,
+fine for a test, not for production.
+
+## Ports and processes
+
+- **8006** (`PORT`) is the only port to publish: the seat service.
+- CardBot listens on **127.0.0.1:8085** inside the container and is never
+  reached from outside; the seat service forwards `/lead` and `/play` to it
+  with the query string as it came.
+  `docker ps` lists `8085/tcp` because CardBot's base image declares it;
+  nothing outside the container can reach it, so don't publish it.
+- `scripts/combined-start.sh` (the image's `CMD`) starts CardBot, waits until
+  it answers (about a second), then starts the seat service. If either
+  process exits, the other is stopped and the container exits, so a restart
+  policy (`--restart unless-stopped`, or your orchestrator's) brings both
+  back together.
+
+## Configuration
+
+Everything has a default; `docker run -p 8006:8006 <image>` is the whole
+configuration for the Brill seat.
+
+| Env var | Default | What it does |
+|---|---|---|
+| `RBB_CARD` | `Brill` | The card every seat plays: 21GF-GIB plus what Brill plays, so Rusty reads its Brill partner and opponents by Brill's system. A request may name another stock card with `card=` (an unknown name is a 400 listing them). |
+| `PORT` | `8006` | The seat service's port. |
+| `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error`. |
+| `LOG_FORMAT` | `json` | One JSON line per event on stdout; `pretty` for reading by eye. |
+| `DATABASE_PATH` | `/data/rusty-seat-service.db` | SQLite file: each `/bid` as an event, and the deployment history. Mount a volume on `/data` to keep it across containers; without one it lives and dies with the container, which is fine. |
+| `DASHBOARD_SECRET` | unset | Unset, `/dashboard` and `/deployments` answer 401. Set it to read them with `?key=<secret>`. |
+| `PLAYER_IMAGE`, `PLAYER_VERSION` | the CardBot image baked in, and its tag | Only what `/version` reports for the card player. Leave them alone. |
+| `BEN_URL`, `CARDBOT_PORT` | `http://127.0.0.1:8085`, `8085` | Where CardBot listens and the seat service forwards. Change only `CARDBOT_PORT`, and only if 8085 clashes inside the container. |
+
+Alerts follow the WBF (artificial calls alerted, no announcements); it is not
+configurable. Scoring (`matchtype`) reaches Rusty's bidding; CardBot plays the
+same way at IMPs and MP.
+
+## Health
+
+- `GET /healthz` is the seat service's liveness (200, `{"status": "ok", ...}`).
+- `GET /` is the seat API's probe (200, with the engine, version and build).
+- The image's own `HEALTHCHECK` checks both the seat service and CardBot every
+  30 s, so `docker ps` shows `unhealthy` if either stops answering.
+- `GET /metrics` is Prometheus text.
+
+## Resources
+
+- **Memory:** about 250 MB when idle after start-up, about 570 MB once
+  CardBot has played a few boards; it settles there. 1 GB for the container
+  is comfortable.
+- **CPU:** one core is enough. `/bid` takes 0.05-0.2 s; a `/lead` or `/play`
+  takes CardBot well under a second. Requests are served concurrently; the
+  seat holds no state between requests.
+- **Start-up:** a few seconds to the first answer (CardBot loads its models
+  in about a second, Rusty compiles its rules in well under one).
+
+## Which version is running
+
+`GET /version` (public) names everything that decides a call or a card:
+
+- `rbb_version`, `rbb_tag`, `rbb_commit`: Rusty (rusty-bidding-bot), which
+  makes the calls;
+- `pack_id`: the rule pack compiled in;
+- `card`: the card in force (`RBB_CARD`);
+- `player_image`, `player_version`: the card player, e.g.
+  `ghcr.io/lorserker/ben-cardbot:0.9.0.7` and `0.9.0.7`;
+- `git_describe`, `git_sha`, `image_tag`: this image (e.g. `v0.7.0`,
+  `v0.7.0-combined`).
+
+`GET /` carries the same fields. `docker inspect` shows the OCI labels
+`org.opencontainers.image.version` and `.revision`.
+
+## Building it yourself
+
+```sh
+docker build --platform linux/amd64 -f Dockerfile.combined -t rusty-seat-combined .
+```
+
+`--build-arg CARDBOT_IMAGE=ghcr.io/lorserker/ben-cardbot:<tag>` builds it on
+another CardBot release. CI builds and pushes it on every push to `main`
+(`:main-combined`) and every `v*` tag (`:vX.Y.Z-combined`, `:latest-combined`),
+next to the plain image (`:vX.Y.Z`, which needs a card player at `BEN_URL`).

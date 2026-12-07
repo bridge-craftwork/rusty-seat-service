@@ -1,0 +1,77 @@
+# syntax=docker/dockerfile:1.7
+#
+# One image holding the seat service and BEN's CardBot (Thorvald's
+# ghcr.io/lorserker/ben-cardbot, built from BEN's Dockerfile.cardbot), for a
+# host that runs a single container. /bid is Rusty in-process, as in the
+# plain image; /lead and /play are forwarded to CardBot on 127.0.0.1:8085
+# (BEN_URL), started by scripts/combined-start.sh.
+#
+#   docker build -f Dockerfile.combined -t rusty-seat-combined .
+#   docker run -p 8006:8006 rusty-seat-combined
+#
+# CI builds it next to the plain image as rusty-seat-service:main-combined
+# (main) and :vX.Y.Z-combined (release tags); .github/workflows/ci.yml.
+# The CardBot image is linux/amd64 only (BEN's CI), so this one is too.
+
+ARG CARDBOT_IMAGE=ghcr.io/lorserker/ben-cardbot:0.9.0.7
+
+# ---- builder: the same as Dockerfile ----
+FROM rust:1-bookworm AS builder
+WORKDIR /app
+COPY Cargo.toml Cargo.lock build.rs ./
+RUN mkdir src && echo 'fn main() {}' > src/main.rs && \
+    cargo build --release && \
+    rm -rf src target/release/deps/rusty_seat_service*
+ARG GIT_SHA=""
+ARG GIT_DESCRIBE=""
+COPY src/ ./src/
+COPY wwwroot/ ./wwwroot/
+RUN GIT_SHA="${GIT_SHA}" GIT_DESCRIBE="${GIT_DESCRIBE}" cargo build --release
+
+# ---- runtime: CardBot's image (ubuntu noble, Python 3.12, onnxruntime) ----
+FROM ${CARDBOT_IMAGE}
+ARG CARDBOT_IMAGE
+
+# CardBot's files move from /app to /cardbot; /app is the seat service's, as
+# in the plain image. wget for the HEALTHCHECK and the start-up wait,
+# ca-certificates for outbound TLS. noble's own uid 1000 (ubuntu) gives way
+# to `service`, so a /data volume made by the plain image keeps its owner.
+RUN mv /app /cardbot \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && (userdel -r ubuntu 2>/dev/null || true) \
+    && useradd -r -u 1000 -m service \
+    && mkdir -p /data /app && chown service:service /data
+
+COPY --from=builder /app/target/release/rusty-seat-service /app/rusty-seat-service
+COPY --from=builder /app/wwwroot /app/wwwroot
+COPY scripts/combined-start.sh /app/combined-start.sh
+
+USER service
+WORKDIR /app
+
+ARG GIT_SHA=""
+ARG GIT_DESCRIBE=""
+ARG IMAGE_TAG="unknown"
+LABEL org.opencontainers.image.source="https://github.com/bridge-craftwork/rusty-seat-service" \
+      org.opencontainers.image.revision="${GIT_SHA}" \
+      org.opencontainers.image.version="${GIT_DESCRIBE}"
+ENV IMAGE_TAG=${IMAGE_TAG}
+
+ENV PORT=8006
+ENV DATABASE_PATH=/data/rusty-seat-service.db
+ENV BEN_URL=http://127.0.0.1:8085
+# /version reports the card player from these (src/version.rs):
+# PLAYER_IMAGE, and BEN_IMAGE, its name before the rename (remove it with
+# the other ben_* aliases).
+ENV PLAYER_IMAGE=${CARDBOT_IMAGE}
+ENV BEN_IMAGE=${CARDBOT_IMAGE}
+# CardBot's base image sets no Python output buffering; keep its log lines live
+ENV PYTHONUNBUFFERED=1
+EXPOSE 8006
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD wget -q --spider http://localhost:8006/healthz && wget -q -O /dev/null http://127.0.0.1:8085/ || exit 1
+
+CMD ["/app/combined-start.sh"]
