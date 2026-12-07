@@ -86,6 +86,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-12-05: rusty-bidding-bot v0.20.0 (service v0.6.0).** Rules number 37: the bottom review and rebalance, the vulnerable preempt floor as `preempts.vul_one_honour` (on in the Brill card JSON), fourth-seat openings, step 5 doubles not over artificial calls (`last_artificial`). A Brill replay of our dailies 11-21..12-04 on the candidate: +0.24 ± 0.15 IMPs and +1.6 ± 1.0 MP points a board, no regression. Rollback: tag v0.5.0.
 
+**2026-12-07: rusty-bidding-bot v0.21.0 (service v0.7.0).** Rules number 38 and rule language 3: the tuning layer (the Brill card plays the `brill` profile), numeric minimum suit lengths (card schema 3.2, bridge-card v0.62.0), game at 24 vulnerable at IMPs, the Brill card items from the 2026-12-06 review (strong jump shifts over an overcall, reverse Drury, Lawrence 2/1 rebids, no fit-showing jumps, specific kings), meanings' tuning values filled. Candidate pinned by commit (4c2fd5c); move the pin to the tag once it exists. Conformance (4 boards, local, BEN public) passed. Rollback: tag v0.6.0.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
