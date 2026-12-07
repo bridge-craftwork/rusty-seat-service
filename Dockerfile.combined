@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 #
-# DRAFT: one image holding the seat service and BEN's CardBot (Thorvald's
+# One image holding the seat service and BEN's CardBot (Thorvald's
 # ghcr.io/lorserker/ben-cardbot, built from BEN's Dockerfile.cardbot), for a
 # host that runs a single container. /bid is Rusty in-process, as in the
 # plain image; /lead and /play are forwarded to CardBot on 127.0.0.1:8085
@@ -9,6 +9,8 @@
 #   docker build -f Dockerfile.combined -t rusty-seat-combined .
 #   docker run -p 8006:8006 rusty-seat-combined
 #
+# CI builds it next to the plain image as rusty-seat-service:main-combined
+# (main) and :vX.Y.Z-combined (release tags); .github/workflows/ci.yml.
 # The CardBot image is linux/amd64 only (BEN's CI), so this one is too.
 
 ARG CARDBOT_IMAGE=ghcr.io/lorserker/ben-cardbot:0.9.0.7
@@ -60,7 +62,10 @@ ENV IMAGE_TAG=${IMAGE_TAG}
 ENV PORT=8006
 ENV DATABASE_PATH=/data/rusty-seat-service.db
 ENV BEN_URL=http://127.0.0.1:8085
-# /version reports the card player from these (src/version.rs)
+# /version reports the card player from these (src/version.rs):
+# PLAYER_IMAGE, and BEN_IMAGE, its name before the rename (remove it with
+# the other ben_* aliases).
+ENV PLAYER_IMAGE=${CARDBOT_IMAGE}
 ENV BEN_IMAGE=${CARDBOT_IMAGE}
 # CardBot's base image sets no Python output buffering; keep its log lines live
 ENV PYTHONUNBUFFERED=1
