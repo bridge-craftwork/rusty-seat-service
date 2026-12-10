@@ -13,7 +13,7 @@
 # (main) and :vX.Y.Z-combined (release tags); .github/workflows/ci.yml.
 # The CardBot image is linux/amd64 only (BEN's CI), so this one is too.
 
-ARG CARDBOT_IMAGE=ghcr.io/lorserker/ben-cardbot:0.9.0.7
+ARG CARDBOT_IMAGE=ghcr.io/lorserker/ben-cardbot:0.9.0.8
 
 # ---- builder: the same as Dockerfile ----
 FROM rust:1-bookworm AS builder
