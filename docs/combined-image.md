@@ -2,7 +2,7 @@
 
 `ghcr.io/bridge-craftwork/rusty-seat-service:vX.Y.Z-combined` is a complete
 Brill seat robot in a single container: Rusty answers `/bid`, and BEN's
-CardBot (`ghcr.io/lorserker/ben-cardbot:0.9.0.7`, inside the image) answers
+CardBot (`ghcr.io/lorserker/ben-cardbot:0.9.0.8`, inside the image) answers
 `/lead` and `/play`. It needs nothing else: no BEN, no droplet, no other
 service. It is public on GHCR; no login.
 
@@ -85,7 +85,7 @@ same way at IMPs and MP.
 - `pack_id`: the rule pack compiled in;
 - `card`: the card in force (`RBB_CARD`);
 - `player_image`, `player_version`: the card player, e.g.
-  `ghcr.io/lorserker/ben-cardbot:0.9.0.7` and `0.9.0.7`;
+  `ghcr.io/lorserker/ben-cardbot:0.9.0.8` and `0.9.0.8`;
 - `git_describe`, `git_sha`, `image_tag`: this image (e.g. `v0.7.0`,
   `v0.7.0-combined`).
 
