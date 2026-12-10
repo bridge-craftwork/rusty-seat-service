@@ -97,6 +97,8 @@ library only; run it against the public host before handing over the URL.
 
 **Service v0.7.0 also ships the combined image** (`:v0.7.0-combined`, `Dockerfile.combined`, PR #14): the seat service with BEN's CardBot (`ghcr.io/lorserker/ben-cardbot:0.9.0.7`) inside, on loopback, for Thorvald to host the Brill seat himself; he stops using our droplet. The card player's fields are `player_image`/`player_version` (PR #15; the `ben_*` names stay as aliases for this one release). Running it alone: `docs/combined-image.md`. The droplet BEN → CardBot swap (platform #36) now serves only bridge-classroom's tables.
 
+**2026-12-09: rusty-bidding-bot v0.22.0 (service v0.8.0).** Rules number 39 (rule language 3, card schema 3, bridge-card v0.62.0 unchanged): the RKCB trump-queen ask after the 1430 answers with Rick's rulings (ten trumps count as the queen, the next king up, Kickback and Minorwood), the Stayman card fields (`slam_tries` with Reverse Baze, `invite_five_major`), minor-suit transfers `bba` renamed `two_s_three_c` (alias kept), the takeout doubler and the doubled weak two at the top, the two-suiter's game rebid, 4♠ over their 1♥-4♥ with a strong six-five, and the passed-force holes. Candidate pinned by commit (release-0.22 6d61e7c); move the pin to the tag once it exists. Rollback: tag v0.7.0.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
