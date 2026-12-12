@@ -101,6 +101,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-12-10: CardBot 0.9.0.8 (service v0.8.1).** Same Rusty (v0.22.0). The combined image is built on `ghcr.io/lorserker/ben-cardbot:0.9.0.8` with its default config: the opening lead's card follows BEN's lead agreements (`lead_carding = True`: 2nd/4th best against notrump, 1st/3rd/5th against suits, top of a sequence), the server reads the scoring we forward (`tournament`), CardBot v3 models, and it scores IMPs/MPs when declaring but keeps its own pick on the lead and in defence (`own_pick_defending = True`, Thorvald's 399-board test found no gain from scoring there). Before it, 0.9.0.7's own-pick leads differed from BENCB's in the 12-09 defend-only daily. Rick approved 2026-12-10; Thorvald switches Rusty's Brill lead carding back to BEN-21GF once it is live.
 
+**2026-12-12: rusty-bidding-bot v0.22.1 (service v0.8.2).** Rusty's memory climbed about 1 GB over 25 boards on the live seat: each opponent announcement of a convention name (Stayman, Jacoby, Flannery, ...) made a variant engine with its own compiled rule system, about 55 MB, kept up to 64. v0.22.1 is v0.22.0 plus the memory fix only (rusty-bidding-bot #148, backported; same rules number 39, same bids): variants are kept 4 at a time and share the side a name leaves unchanged, and the engine's caches are bounded. The combined image sets `MALLOC_ARENA_MAX=2`. Pinned to the tag v0.22.1 (Cargo.lock to be refreshed once the tag exists: `cargo update -p rbb-engine -p rbb-assets -p bidspec`). Rollback: tag v0.8.1.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
