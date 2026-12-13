@@ -103,6 +103,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-12-12: rusty-bidding-bot v0.22.1 (service v0.8.2).** Rusty's memory climbed about 1 GB over 25 boards on the live seat: each opponent announcement of a convention name (Stayman, Jacoby, Flannery, ...) made a variant engine with its own compiled rule system, about 55 MB, kept up to 64. v0.22.1 is v0.22.0 plus the memory fix only (rusty-bidding-bot #148, backported; same rules number 39, same bids): variants are kept 4 at a time and share the side a name leaves unchanged, and the engine's caches are bounded. The combined image sets `MALLOC_ARENA_MAX=2`. Pinned to the tag v0.22.1 (Cargo.lock to be refreshed once the tag exists: `cargo update -p rbb-engine -p rbb-assets -p bidspec`). Rollback: tag v0.8.1.
 
+**2026-12-13: rusty-bidding-bot v0.23.0 (service v0.9.0).** Rules number 41 (rule language 5, bridge-card v0.63.0 / crate 0.29.0): rules 40 is the bottom-review release (whole-branch check KEEP: 21GF-GIB +2,300 to +3,200 IMPs on each 100k set, halves agree; BEN 10k +0.025 a board); rules 41 adds the Precision fields and modules and `roman_keycard.self_correct` (the 2/1 cards bid identically). Engine: step answers, the slam terms (not read by rules 41), bounded caches as in v0.22.1. Release check (rusty-bidding-bot WORKFLOW 5b): the 3-card tripwire, 0 changed calls. The card stays `Brill`. Pinned to the tags v0.23.0 and convention-card v0.63.0. Rollback: tag v0.8.2.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
