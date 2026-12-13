@@ -44,7 +44,7 @@ configuration for the Brill seat.
 
 | Env var | Default | What it does |
 |---|---|---|
-| `RBB_CARD` | `Brill` | The card every seat plays: 21GF-GIB plus what Brill plays, so Rusty reads its Brill partner and opponents by Brill's system. A request may name another stock card with `card=` (an unknown name is a 400 listing them). |
+| `RBB_CARD` | `Brill-GIB-BBO` | The card every seat plays: Brill playing the GIB-BBO system, as on the Brill dailies (21GF-GIB plus what Brill plays, and GIB-BBO's differences: a partner who never corrects an ambiguous keycard answer). `Brill` is Brill's own default system, for a host whose Brill robots play it. A request may name another stock card with `card=` (an unknown name is a 400 listing them). |
 | `PORT` | `8006` | The seat service's port. |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error`. |
 | `LOG_FORMAT` | `json` | One JSON line per event on stdout; `pretty` for reading by eye. |

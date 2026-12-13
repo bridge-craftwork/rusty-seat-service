@@ -103,6 +103,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-12-12: rusty-bidding-bot v0.22.1 (service v0.8.2).** Rusty's memory climbed about 1 GB over 25 boards on the live seat: each opponent announcement of a convention name (Stayman, Jacoby, Flannery, ...) made a variant engine with its own compiled rule system, about 55 MB, kept up to 64. v0.22.1 is v0.22.0 plus the memory fix only (rusty-bidding-bot #148, backported; same rules number 39, same bids): variants are kept 4 at a time and share the side a name leaves unchanged, and the engine's caches are bounded. The combined image sets `MALLOC_ARENA_MAX=2`. Pinned to the tag v0.22.1 (Cargo.lock to be refreshed once the tag exists: `cargo update -p rbb-engine -p rbb-assets -p bidspec`). Rollback: tag v0.8.1.
 
+**Next release (prepared, not released): the default card becomes `Brill-GIB-BBO`.** Rick 2026-12-13: Brill's two systems are two stock cards in rusty-bidding-bot. `Brill` is Brill's own default system (partner corrects an ambiguous keycard answer). `Brill-GIB-BBO` is Brill playing GIB-BBO, as on the dailies (`.51`, always GIB-BBO partners): for now `roman_keycard.self_correct = never` (Brill board 6, 2026-12-11), and the home for later GIB-BBO differences. With the image's default changed, the dailies get it without a change on Thorvald's side; `RBB_CARD=Brill` is the switch for a host whose Brill robots play Brill's default system. From that release on, the deployments rows record `card = Brill-GIB-BBO`. Needs the rusty-bidding-bot release that adds the card (rusty-bidding-bot #156): move the pin before building.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
