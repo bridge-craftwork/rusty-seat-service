@@ -24,7 +24,7 @@ impl Config {
             dashboard_secret: std::env::var("DASHBOARD_SECRET")
                 .ok()
                 .filter(|s| !s.is_empty()),
-            rbb_card: env_or("RBB_CARD", "Brill"),
+            rbb_card: env_or("RBB_CARD", "Brill-GIB-BBO"),
             ben_url: env_or("BEN_URL", "http://localhost:8085")
                 .trim_end_matches('/')
                 .to_string(),
