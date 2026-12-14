@@ -377,10 +377,11 @@ point of this repo").
 
 ## Explanation format (RUSTY_EXPLANATIONS)
 
-`/bid`'s `explanation` is written as the robot explanation standard's line
-(`<ranges> :: <text>`, `rbb_engine::explain::Audience::Standard`) by default.
-`RUSTY_EXPLANATIONS=brill` and a container restart is the rollback to the
-free text Brill's heuristic parser read before; no build needed. The bare
+`/bid`'s `explanation` is Brill's free text by default (`RUSTY_EXPLANATIONS`
+unset or `brill`), so a deploy changes nothing. `RUSTY_EXPLANATIONS=standard`
+writes the robot explanation standard's line (`<ranges> :: <text>`,
+`rbb_engine::explain::Audience::Standard`) and a container restart applies
+it; setting it back to `brill` is the rollback, no build needed. The bare
 line carries no `Infos.`/`Alert.` marker; `alert` stays the WBF rule flag.
-Do not release until Thorvald confirms Brill reads the format and Rick says go
-(rusty-bidding-bot docs/drafts/explanation-standard-plan.md, D12).
+Do not set `standard` in production until Thorvald confirms Brill reads the
+format and Rick says go (rusty-bidding-bot docs/drafts/explanation-standard-plan.md, D12).

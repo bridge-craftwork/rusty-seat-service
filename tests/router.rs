@@ -24,23 +24,25 @@ use rusty_seat_service::{
     AppState,
 };
 
-/// The bidder most tests use: Brill's free text (`RUSTY_EXPLANATIONS=brill`),
-/// which their assertions on the wording read. The standard's line has its
-/// own tests below.
+/// The bidder most tests use: Brill's free text (the default), which their
+/// assertions on the wording read. The standard's line has its own tests below.
 fn bidder() -> Arc<Bidder> {
     static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
     BIDDER
         .get_or_init(|| {
-            Arc::new(Bidder::with_explanations("21GF-GIB", Explanations::Brill).unwrap())
+            Arc::new(Bidder::new("21GF-GIB").unwrap())
         })
         .clone()
 }
 
-/// The service as it is switched to the robot explanation standard.
+/// The service as it is switched to the robot explanation standard
+/// (`RUSTY_EXPLANATIONS=standard`).
 fn standard_bidder() -> Arc<Bidder> {
     static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
     BIDDER
-        .get_or_init(|| Arc::new(Bidder::new("21GF-GIB").unwrap()))
+        .get_or_init(|| {
+            Arc::new(Bidder::with_explanations("21GF-GIB", Explanations::Standard).unwrap())
+        })
         .clone()
 }
 
@@ -637,18 +639,19 @@ fn assert_standard_line(line: &str) {
 fn explanations_setting_reads_standard_or_brill() {
     assert_eq!("standard".parse(), Ok(Explanations::Standard));
     assert_eq!("Brill".parse(), Ok(Explanations::Brill));
-    assert_eq!("".parse(), Ok(Explanations::Standard));
+    assert_eq!("".parse(), Ok(Explanations::Brill));
     assert!("free".parse::<Explanations>().is_err());
-    // The switch is on by default: the service writes the standard.
-    assert_eq!(Explanations::default(), Explanations::Standard);
+    // Off by default: a deploy changes nothing until `standard` is set.
+    assert_eq!(Explanations::default(), Explanations::Brill);
+    assert_eq!(Bidder::new("21GF-GIB").unwrap().explanations(), Explanations::Brill);
     assert_eq!(standard_bidder().explanations(), Explanations::Standard);
     assert_eq!(bidder().explanations(), Explanations::Brill);
 }
 
 /// The guard: the answer's `explanation` is the bare line, the ranges come
 /// first (Brill's 300-character cap cuts the text before them), `alert`
-/// still follows the WBF rule flag, and `RUSTY_EXPLANATIONS=brill` writes
-/// the free text again.
+/// still follows the WBF rule flag, and the default (`brill`) writes
+/// the free text.
 #[tokio::test]
 async fn standard_explanations_are_bare_lines_and_brill_is_the_rollback() {
     let app = router_with(db_path("standard"), standard_bidder()).await;

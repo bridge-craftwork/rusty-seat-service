@@ -26,12 +26,13 @@ const CANDIDATES_SHOWN: usize = 6;
 /// How the explanation of a call is written (`RUSTY_EXPLANATIONS`): the
 /// robot explanation standard's line (`<ranges> :: <text>`, Thorvald
 /// Aagaard's draft; rusty-bidding-bot docs/drafts/explanation-standard-plan.md
-/// D12) or the free text Brill's heuristic parser read until now. Setting
-/// `RUSTY_EXPLANATIONS=brill` and restarting the container is the rollback.
+/// D12) or the free text Brill's heuristic parser read until now. Unset or
+/// `brill` is the free text; `RUSTY_EXPLANATIONS=standard` switches.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Explanations {
-    #[default]
     Standard,
+    /// The default: a deploy changes nothing until `standard` is set.
+    #[default]
     Brill,
 }
 
@@ -47,10 +48,11 @@ impl Explanations {
 impl std::str::FromStr for Explanations {
     type Err = String;
 
-    /// `standard` or `brill`, in any case; empty is the default.
+    /// `standard` or `brill`, in any case; empty is the default (`brill`).
     fn from_str(s: &str) -> Result<Self, String> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "" | "standard" => Ok(Explanations::Standard),
+            "" => Ok(Explanations::default()),
+            "standard" => Ok(Explanations::Standard),
             "brill" => Ok(Explanations::Brill),
             other => Err(format!(
                 "RUSTY_EXPLANATIONS must be standard or brill, not {other:?}"
