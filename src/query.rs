@@ -59,8 +59,9 @@ pub struct BidQuery {
     /// A stock card name, overriding the service's default (our extra, §11).
     pub card: Option<String>,
     /// The opponents' announced meanings (§3, §5), one per `ctx` call, `""`
-    /// where none was given or it was withheld. Empty when the parameter is
-    /// absent or unreadable: unknown, not "all natural".
+    /// where none was given or it was withheld. All blank when the parameter
+    /// is absent (the host sends it only when some entry has text). Empty
+    /// when it is unreadable: unknown.
     pub meanings: Vec<String>,
     /// Who sits where, and the event (§3, *Players*), when the host sends
     /// them: we ask for them in `GET /` (`"players": true`).
@@ -163,10 +164,13 @@ impl BidQuery {
                 .get("card")
                 .map(|c| c.trim().to_string())
                 .filter(|c| !c.is_empty()),
-            meanings: params
-                .get("meanings")
-                .map(|m| parse_meanings(m, calls.len()))
-                .unwrap_or_default(),
+            // Absent means the host had no text for any call (seat-api §3):
+            // the opponents announced nothing, so a full blank array, not
+            // "unknown". The engine then reads a bare runout as natural.
+            meanings: params.get("meanings").map_or_else(
+                || vec![String::new(); calls.len()],
+                |m| parse_meanings(m, calls.len()),
+            ),
             players: Players::parse(params),
             calls,
         })
@@ -539,7 +543,13 @@ mod tests {
             parse_meanings(r#"["a", 3, "b", "c"]"#, 2),
             vec!["a".to_string(), String::new()]
         );
-        assert!(BidQuery::parse(&s8_south()).unwrap().meanings.is_empty());
+    }
+
+    #[test]
+    fn bid_query_meanings_absent_is_all_blank() {
+        // s8_south has two calls (1S Pass) and no `meanings`.
+        let q = BidQuery::parse(&s8_south()).unwrap();
+        assert_eq!(q.meanings, vec![String::new(); 2]);
     }
 
     #[test]

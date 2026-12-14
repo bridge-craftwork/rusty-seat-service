@@ -186,7 +186,9 @@ browser (Brill site) --GET /bid---> rusty-seat-service --> rbb_engine (in-proces
     pack's `announced-names.toml` knows switches it on in the opponents'
     card; other text says what an otherwise unread call shows. The engine
     reads only the opponents' entries (`Meanings::heard_by`), so
-    `partnerMeanings` is ignored. Answer §11.5 with that.
+    `partnerMeanings` is ignored. Answer §11.5 with that. An absent
+    `meanings` (the host omits it when no entry has text) becomes an all-blank
+    array, so rbb 0.26+ reads an unannounced runout as natural (rbb #187).
 - **`/lead`, `/play`**: forward the query string to `BEN_URL`, and return
   BEN's status and JSON as they are, keeping `card` and dropping nothing.
   - **BEN up to 0.8.8.7 reads the scoring from `tournament` only** (checked
