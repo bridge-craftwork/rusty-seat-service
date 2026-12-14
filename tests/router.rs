@@ -16,9 +16,28 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use rusty_seat_service::{app, bidder::Bidder, db, version::Versions, AppState};
+use rusty_seat_service::{
+    app,
+    bidder::{Bidder, Explanations},
+    db,
+    version::Versions,
+    AppState,
+};
 
+/// The bidder most tests use: Brill's free text (`RUSTY_EXPLANATIONS=brill`),
+/// which their assertions on the wording read. The standard's line has its
+/// own tests below.
 fn bidder() -> Arc<Bidder> {
+    static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
+    BIDDER
+        .get_or_init(|| {
+            Arc::new(Bidder::with_explanations("21GF-GIB", Explanations::Brill).unwrap())
+        })
+        .clone()
+}
+
+/// The service as it is switched to the robot explanation standard.
+fn standard_bidder() -> Arc<Bidder> {
     static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
     BIDDER
         .get_or_init(|| Arc::new(Bidder::new("21GF-GIB").unwrap()))
@@ -62,12 +81,16 @@ async fn router() -> Router {
 
 /// The router on the database at `path`.
 async fn router_on(path: std::path::PathBuf) -> Router {
+    router_with(path, bidder()).await
+}
+
+async fn router_with(path: std::path::PathBuf, bidder: Arc<Bidder>) -> Router {
     let state = Arc::new(AppState {
         started_at: Instant::now(),
         version: "test",
         dashboard_secret: Some("test".into()),
         db: db::open(path.to_str().unwrap()).await.unwrap(),
-        bidder: bidder(),
+        bidder,
         http: reqwest::Client::new(),
         ben_url: fake_ben().await,
         versions: test_versions(),
@@ -567,4 +590,145 @@ async fn no_secret_shuts_the_dashboard() {
     }
     let (status, _, _) = get_json(&app, "/healthz").await;
     assert_eq!(status, StatusCode::OK);
+}
+
+// ── The robot explanation standard (RUSTY_EXPLANATIONS) ──────────────────
+
+/// A line of the standard: the six keys first, in order, then flags, then
+/// perhaps ` :: ` and a text. A small reader of draft 4.1 and 4.4 (the
+/// engine's tests hold the full grammar).
+fn assert_standard_line(line: &str) {
+    assert!(!line.contains('\n'), "{line:?}");
+    assert!(
+        !line.starts_with("Infos.") && !line.starts_with("Alert."),
+        "the seat API carries the bare line (§5): {line:?}"
+    );
+    let (ranges, text) = match line.split_once(" :: ") {
+        Some((r, t)) => (r, Some(t)),
+        None => (line, None),
+    };
+    if let Some(t) = text {
+        assert!(!t.is_empty() && !t.contains(" :: "), "{line:?}");
+        assert!(t.matches(": ").count() <= 1, "{line:?}");
+    }
+    let items: Vec<&str> = ranges.split(',').collect();
+    for (item, key) in items.iter().zip(["S", "H", "D", "C", "HCP", "Total"]) {
+        let (k, v) = item.split_once('=').unwrap_or_else(|| panic!("{line:?}"));
+        assert_eq!(k, key, "{line:?}");
+        assert!(
+            v.chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '-' | '+' | '(' | ')')),
+            "{line:?}"
+        );
+    }
+    assert!(items.len() >= 6, "{line:?}");
+    for flag in &items[6..] {
+        assert!(
+            !flag.contains('=')
+                && flag
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || "/()1".contains(c)),
+            "flag {flag:?} in {line:?}"
+        );
+    }
+}
+
+#[test]
+fn explanations_setting_reads_standard_or_brill() {
+    assert_eq!("standard".parse(), Ok(Explanations::Standard));
+    assert_eq!("Brill".parse(), Ok(Explanations::Brill));
+    assert_eq!("".parse(), Ok(Explanations::Standard));
+    assert!("free".parse::<Explanations>().is_err());
+    // The switch is on by default: the service writes the standard.
+    assert_eq!(Explanations::default(), Explanations::Standard);
+    assert_eq!(standard_bidder().explanations(), Explanations::Standard);
+    assert_eq!(bidder().explanations(), Explanations::Brill);
+}
+
+/// The guard: the answer's `explanation` is the bare line, the ranges come
+/// first (Brill's 300-character cap cuts the text before them), `alert`
+/// still follows the WBF rule flag, and `RUSTY_EXPLANATIONS=brill` writes
+/// the free text again.
+#[tokio::test]
+async fn standard_explanations_are_bare_lines_and_brill_is_the_rollback() {
+    let app = router_with(db_path("standard"), standard_bidder()).await;
+    let b = call(&app, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
+    assert_eq!(b["bid"], "1N");
+    let line = b["explanation"].as_str().unwrap();
+    assert_standard_line(line);
+    assert!(
+        line.starts_with("S=2-5,H=2-5,D=2-5,C=2-5,HCP=15-17,"),
+        "{line}"
+    );
+    assert!(line.contains(",NAT"), "{line}");
+    assert!(line.contains(" :: Notrump opening"), "{line}");
+    assert_eq!(b["alert"], false);
+
+    // Stayman: artificial, asking, forcing, and alerted by the WBF rule.
+    let b = call(&app, 'S', 'N', "1N--", "K864.Q752.J3.A54").await;
+    assert_eq!(b["bid"], "2C");
+    assert_eq!(b["alert"], true);
+    let line = b["explanation"].as_str().unwrap();
+    assert_standard_line(line);
+    assert!(line.contains(",ART,ASK,F1 :: Stayman"), "{line}");
+
+    // A transfer and its completion: the completion adds nothing here, so
+    // it is ranges alone, with no separator.
+    let b = call(&app, 'S', 'N', "1N--", "865.KJ952.83.T42").await;
+    assert_eq!(b["bid"], "2D");
+    let line = b["explanation"].as_str().unwrap();
+    assert_standard_line(line);
+    assert!(line.contains(",ART,TRF,F1"), "{line}");
+    assert!(line.contains("!H"), "suits as !H: {line}");
+
+    // The rollback: the same board under `brill` is the old free text.
+    let old = router().await;
+    let b = call(&old, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
+    let text = b["explanation"].as_str().unwrap();
+    assert!(text.starts_with("Notrump opening"), "{text}");
+    assert!(!text.contains(" :: "), "{text}");
+}
+
+/// §8's board with the standard on: every explanation is a line, none is
+/// longer than Brill reads (300 characters, §5), and the lines go back to
+/// the engine as the opponents' `meanings` and are read without an error.
+#[tokio::test]
+async fn standard_worked_example_bids_to_the_end() {
+    let app = router_with(db_path("standard-example"), standard_bidder()).await;
+    let seats = ['N', 'E', 'S', 'W'];
+    let mut ctx = String::new();
+    let mut meanings: Vec<String> = Vec::new();
+    for turn in 0..40 {
+        if auction_over(&ctx) {
+            break;
+        }
+        let seat = seats[turn % 4];
+        let mut uri = s8_bid(seat, &ctx);
+        let opp_text: Vec<String> = meanings
+            .iter()
+            .enumerate()
+            .map(|(i, m)| {
+                if (i % 2) == (turn % 2) {
+                    String::new()
+                } else {
+                    m.clone()
+                }
+            })
+            .collect();
+        if opp_text.iter().any(|m| !m.is_empty()) {
+            uri += &format!(
+                "&meanings={}",
+                enc(&serde_json::to_string(&opp_text).unwrap())
+            );
+        }
+        let (status, _, body) = get_json(&app, &uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+        let bid = body["bid"].as_str().unwrap();
+        let line = body["explanation"].as_str().unwrap();
+        assert_standard_line(line);
+        assert!(line.chars().count() <= 300, "{} chars: {line}", line.len());
+        ctx.push_str(bid);
+        meanings.push(line.to_string());
+    }
+    assert!(auction_over(&ctx), "auction did not end: {ctx}");
 }

@@ -374,3 +374,13 @@ point of this repo").
 - `bridge-solver-service`: the model for infra and deploy.
 - `bridge-rulebot`: our own card-play bot. A possible later replacement for BEN
   on `/lead` and `/play`.
+
+## Explanation format (RUSTY_EXPLANATIONS)
+
+`/bid`'s `explanation` is written as the robot explanation standard's line
+(`<ranges> :: <text>`, `rbb_engine::explain::Audience::Standard`) by default.
+`RUSTY_EXPLANATIONS=brill` and a container restart is the rollback to the
+free text Brill's heuristic parser read before; no build needed. The bare
+line carries no `Infos.`/`Alert.` marker; `alert` stays the WBF rule flag.
+Do not release until Thorvald confirms Brill reads the format and Rick says go
+(rusty-bidding-bot docs/drafts/explanation-standard-plan.md, D12).
