@@ -29,9 +29,7 @@ use rusty_seat_service::{
 fn bidder() -> Arc<Bidder> {
     static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
     BIDDER
-        .get_or_init(|| {
-            Arc::new(Bidder::new("21GF-GIB").unwrap())
-        })
+        .get_or_init(|| Arc::new(Bidder::new("21GF-GIB").unwrap()))
         .clone()
 }
 
@@ -643,7 +641,10 @@ fn explanations_setting_reads_standard_or_brill() {
     assert!("free".parse::<Explanations>().is_err());
     // Off by default: a deploy changes nothing until `standard` is set.
     assert_eq!(Explanations::default(), Explanations::Brill);
-    assert_eq!(Bidder::new("21GF-GIB").unwrap().explanations(), Explanations::Brill);
+    assert_eq!(
+        Bidder::new("21GF-GIB").unwrap().explanations(),
+        Explanations::Brill
+    );
     assert_eq!(standard_bidder().explanations(), Explanations::Standard);
     assert_eq!(bidder().explanations(), Explanations::Brill);
 }
@@ -664,7 +665,7 @@ async fn standard_explanations_are_bare_lines_and_brill_is_the_rollback() {
         "{line}"
     );
     assert!(line.contains(",NAT"), "{line}");
-    assert!(line.contains(" :: Notrump opening"), "{line}");
+    assert!(line.contains(" :: 15-17 HCP, balanced"), "{line}");
     assert_eq!(b["alert"], false);
 
     // Stayman: artificial, asking, forcing, and alerted by the WBF rule.
@@ -688,7 +689,7 @@ async fn standard_explanations_are_bare_lines_and_brill_is_the_rollback() {
     let old = router().await;
     let b = call(&old, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
     let text = b["explanation"].as_str().unwrap();
-    assert!(text.starts_with("Notrump opening"), "{text}");
+    assert!(text.starts_with("15-17 HCP, balanced"), "{text}");
     assert!(!text.contains(" :: "), "{text}");
 }
 
