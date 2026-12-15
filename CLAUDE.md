@@ -111,6 +111,8 @@ library only; run it against the public host before handing over the URL.
 
 **2026-12-15: rusty-bidding-bot v0.27.0 (service v0.12.0).** Two pack releases in one: rules 44 (pack c76f5f0, in rbb v0.26.0) and rules 46 (pack fbb2c7b; rules 45 plus the captaincy reading fix #326), bridge-card v0.65.0, rule language 8. Rules 44: weak jump shifts on 21GF-DEFAULT (Soloway opt-in; 21GF-GIB keeps Soloway), doubleton super-accepts, fast arrival, FSF/NMF continuations, the strong one-level slam route, the December round-robin fixes (strong takeout X, cue vs free major and the doubled cue, overcaller rebids, penalty X of their 1NT overcall), Precision P2-P4, standard-line convention names. Rules 46: captaincy gates (a limited hand never starts a slam move, but we always read partner's 4NT and control bids), splinter valuation, ACBL suit announcements, fast arrival by primitive. Engine: announcement texts per regulator, `forcing one round`, `minimum`/`maximum(tp)`, `hcp_in`, an unannounced runout after our penalty X of their 1NT overcall reads natural (#187; with seat #25, an absent `meanings` is an all-blank array), `likely_hcp`, captaincy state. Release checks (WORKFLOW 5b): v0.25.0 against v0.26.0 changed about 11% of corpus boards per card, all attributed to adopted PRs; v0.26.0 against v0.27.0 changed 12-13 calls at BBA positions per card (the intended limited-hand declines), after the reading fix restored 27 misread positions found by the first check. Default card stays `Brill-GIB-BBO`. Pinned to the tags v0.27.0 and convention-card v0.65.0. Rollback: tag v0.11.0.
 
+**2026-12-15: service v0.12.1.** `/bid` explanations in the robot explanation standard behind `RUSTY_EXPLANATIONS` (default unset = `brill`, byte-identical to v0.12.0; see "Explanation format" below); `standard` waits for Rick's go and Thorvald's confirmation. Pinned to rbb v0.27.0 and convention-card v0.65.0, the same pins as v0.12.0. Rollback: tag v0.12.0.
+
 ## Why
 
 Thorvald Aagaard (Brill's author; maintainer of BEN; netbridge.dk) posted to
@@ -374,3 +376,14 @@ point of this repo").
 - `bridge-solver-service`: the model for infra and deploy.
 - `bridge-rulebot`: our own card-play bot. A possible later replacement for BEN
   on `/lead` and `/play`.
+
+## Explanation format (RUSTY_EXPLANATIONS)
+
+`/bid`'s `explanation` is Brill's free text by default (`RUSTY_EXPLANATIONS`
+unset or `brill`), so a deploy changes nothing. `RUSTY_EXPLANATIONS=standard`
+writes the robot explanation standard's line (`<ranges> :: <text>`,
+`rbb_engine::explain::Audience::Standard`) and a container restart applies
+it; setting it back to `brill` is the rollback, no build needed. The bare
+line carries no `Infos.`/`Alert.` marker; `alert` stays the WBF rule flag.
+Do not set `standard` in production until Thorvald confirms Brill reads the
+format and Rick says go (rusty-bidding-bot docs/drafts/explanation-standard-plan.md, D12).

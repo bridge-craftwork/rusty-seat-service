@@ -23,9 +23,48 @@ use crate::query::{ctx_token, BadRequest, BidQuery};
 /// Candidates kept in an answer's `candidates`, best first.
 const CANDIDATES_SHOWN: usize = 6;
 
+/// How the explanation of a call is written (`RUSTY_EXPLANATIONS`): the
+/// robot explanation standard's line (`<ranges> :: <text>`, Thorvald
+/// Aagaard's draft; rusty-bidding-bot docs/drafts/explanation-standard-plan.md
+/// D12) or the free text Brill's heuristic parser read until now. Unset or
+/// `brill` is the free text; `RUSTY_EXPLANATIONS=standard` switches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Explanations {
+    Standard,
+    /// The default: a deploy changes nothing until `standard` is set.
+    #[default]
+    Brill,
+}
+
+impl Explanations {
+    fn audience(self) -> Audience {
+        match self {
+            Explanations::Standard => Audience::Standard,
+            Explanations::Brill => Audience::Brill,
+        }
+    }
+}
+
+impl std::str::FromStr for Explanations {
+    type Err = String;
+
+    /// `standard` or `brill`, in any case; empty is the default (`brill`).
+    fn from_str(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" => Ok(Explanations::default()),
+            "standard" => Ok(Explanations::Standard),
+            "brill" => Ok(Explanations::Brill),
+            other => Err(format!(
+                "RUSTY_EXPLANATIONS must be standard or brill, not {other:?}"
+            )),
+        }
+    }
+}
+
 pub struct Bidder {
     rules: RuleSet,
     default_card: String,
+    explanations: Explanations,
     /// By (North-South card, East-West card).
     engines: Mutex<HashMap<(String, String), Arc<Engine>>>,
 }
@@ -72,6 +111,14 @@ impl Bidder {
     /// Compiles the embedded rules and makes the default engine, so the
     /// first request does not pay for it.
     pub fn new(default_card: &str) -> anyhow::Result<Self> {
+        Self::with_explanations(default_card, Explanations::default())
+    }
+
+    /// [`Bidder::new`] writing explanations as `explanations` says.
+    pub fn with_explanations(
+        default_card: &str,
+        explanations: Explanations,
+    ) -> anyhow::Result<Self> {
         let rules = rbb_engine::compile_snapshot(rbb_assets::PACK.1, rbb_assets::PACK.0).map_err(
             |errors| {
                 let lines: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
@@ -81,6 +128,7 @@ impl Bidder {
         let bidder = Bidder {
             rules,
             default_card: default_card.to_string(),
+            explanations,
             engines: Mutex::new(HashMap::new()),
         };
         bidder
@@ -88,6 +136,10 @@ impl Bidder {
             .map_err(|e| anyhow!("RBB_CARD: {e}"))
             .context("making the default engine")?;
         Ok(bidder)
+    }
+
+    pub fn explanations(&self) -> Explanations {
+        self.explanations
     }
 
     pub fn default_card(&self) -> &str {
@@ -165,9 +217,12 @@ impl Bidder {
         }
 
         // What the call shows to the table: the auction read with it, as
-        // this seat heard it, written for the robots' parsers
-        // (`Audience::Brill`: lengths in digits, the transfer's suit, no
-        // negated "forcing").
+        // this seat heard it, written for the robots' parsers: the robot
+        // explanation standard's line (`Audience::Standard`), or Brill's
+        // free text (`Audience::Brill`: lengths in digits, the transfer's
+        // suit, no negated "forcing"). The bare line: the `Infos.` / `Alert.`
+        // marker belongs to a Table Manager, not to the seat API (§5), and
+        // `alert` is the WBF regulator's rule flag either way.
         let mut calls = q.calls.clone();
         calls.push(d.call.clone());
         let mut heard = q.meanings.clone();
@@ -184,7 +239,7 @@ impl Bidder {
         let Some(step) = read.steps.last() else {
             return Err(BidError::Engine("the engine read no calls".into()));
         };
-        let explanation = step.announcement_for(Audience::Brill);
+        let explanation = step.announcement_for(self.explanations.audience());
 
         Ok(Answer {
             bid: ctx_token(&d.call),

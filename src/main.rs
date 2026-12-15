@@ -4,7 +4,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 
 use rusty_seat_service::{
-    app, bidder::Bidder, config, db, observability, version::Versions, AppState,
+    app,
+    bidder::{Bidder, Explanations},
+    config, db, observability,
+    version::Versions,
+    AppState,
 };
 
 /// Longest wait for BEN; Brill allows 5 minutes a request (§6).
@@ -21,10 +25,14 @@ async fn main() -> Result<()> {
 
     let warming = Instant::now();
     let card = cfg.rbb_card.clone();
-    let bidder = tokio::task::spawn_blocking(move || Bidder::new(&card)).await??;
+    let explanations: Explanations = cfg.explanations.parse().map_err(anyhow::Error::msg)?;
+    let bidder =
+        tokio::task::spawn_blocking(move || Bidder::with_explanations(&card, explanations))
+            .await??;
     tracing::info!(
         event = "engine_ready",
         card = %cfg.rbb_card,
+        explanations = ?explanations,
         ms = warming.elapsed().as_millis() as u64,
         "rules compiled, default engine made"
     );
