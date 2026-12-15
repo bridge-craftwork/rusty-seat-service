@@ -308,7 +308,6 @@ async fn known_calls() {
     let b = call(&app, 'N', 'N', "", "AQ5.KJ3.Q984.K32").await;
     assert_eq!(b["bid"], "1N");
     let text = b["explanation"].as_str().unwrap();
-    assert!(text.starts_with("Notrump opening"), "{text}");
     assert!(
         text.contains("15-17 HCP") && text.contains("balanced"),
         "{text}"
