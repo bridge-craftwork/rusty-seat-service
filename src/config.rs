@@ -12,8 +12,9 @@ pub struct Config {
     pub rbb_card: String,
     /// BEN's gameapi.py, which answers /lead and /play.
     pub ben_url: String,
-    /// How explanations are written: `brill` (the free text of before, the
-    /// default) or `standard` (the robot explanation standard).
+    /// How explanations are written: `standard` (the robot explanation
+    /// standard, the service's default since v0.12.2, Rick 2026-12-16) or
+    /// `brill` (the free text of before, the rollback).
     pub explanations: String,
 }
 
@@ -31,7 +32,7 @@ impl Config {
             ben_url: env_or("BEN_URL", "http://localhost:8085")
                 .trim_end_matches('/')
                 .to_string(),
-            explanations: env_or("RUSTY_EXPLANATIONS", "brill"),
+            explanations: env_or("RUSTY_EXPLANATIONS", "standard"),
         })
     }
 }
