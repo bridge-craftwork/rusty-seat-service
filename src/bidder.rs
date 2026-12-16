@@ -26,12 +26,15 @@ const CANDIDATES_SHOWN: usize = 6;
 /// How the explanation of a call is written (`RUSTY_EXPLANATIONS`): the
 /// robot explanation standard's line (`<ranges> :: <text>`, Thorvald
 /// Aagaard's draft; rusty-bidding-bot docs/drafts/explanation-standard-plan.md
-/// D12) or the free text Brill's heuristic parser read until now. Unset or
-/// `brill` is the free text; `RUSTY_EXPLANATIONS=standard` switches.
+/// D12) or the free text Brill's heuristic parser read until v0.12.2. The
+/// service reads `RUSTY_EXPLANATIONS` with `standard` as its default
+/// (src/config.rs, since v0.12.2); `brill` is the rollback. The library
+/// default below stays `Brill`, so `Bidder::new` and the tests are unchanged.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Explanations {
     Standard,
-    /// The default: a deploy changes nothing until `standard` is set.
+    /// The library default (`Bidder::new`); the service's own default is
+    /// `standard` (src/config.rs).
     #[default]
     Brill,
 }
