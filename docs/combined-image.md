@@ -19,9 +19,16 @@ other seat. `:latest-combined` follows the newest release;
 
 ## Architecture
 
-**linux/amd64 only.** The CardBot image is published for amd64 only, so this
-one is too. On an Apple Silicon Mac it runs under Rosetta or QEMU emulation,
-fine for a test, not for production.
+**linux/amd64.** CardBot has been published for linux/amd64 and linux/arm64
+under one tag since 0.9.0.8, but our CI still builds this image for amd64
+only (`platforms` in `.github/workflows/ci.yml`; an arm64 build of the seat
+service under QEMU is slow, so it waits). On an Apple Silicon Mac it runs
+under Rosetta or QEMU emulation, fine for a test, not for production.
+
+**Solver threads.** CardBot's double-dummy solver sizes its threads from
+the host's cores, which a container sees in full even under `--cpus`. The
+image sets `DDS_MAX_THREADS=1` (CardBot 0.9.0.8 reads it); a host with
+cores to spare raises it with `-e DDS_MAX_THREADS=N`.
 
 ## Ports and processes
 
