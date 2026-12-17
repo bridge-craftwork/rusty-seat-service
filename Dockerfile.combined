@@ -11,7 +11,8 @@
 #
 # CI builds it next to the plain image as rusty-seat-service:main-combined
 # (main) and :vX.Y.Z-combined (release tags); .github/workflows/ci.yml.
-# The CardBot image is linux/amd64 only (BEN's CI), so this one is too.
+# CardBot publishes linux/amd64 and linux/arm64 under one tag since 0.9.0.8;
+# CI still builds this image for linux/amd64 only (ci.yml `platforms`).
 
 ARG CARDBOT_IMAGE=ghcr.io/lorserker/ben-cardbot:0.9.0.8
 
@@ -73,6 +74,11 @@ ENV PYTHONUNBUFFERED=1
 # blocking pool and CardBot's threads leave RSS well above the live heap in a
 # 1 GB container. Two arenas bound that (and cost nothing measurable here).
 ENV MALLOC_ARENA_MAX=2
+# CardBot's double-dummy solver sizes its thread pool from os.cpu_count(),
+# which in a container sees every host core even under --cpus. One thread
+# by default (CardBot 0.9.0.8 reads DDS_MAX_THREADS); a host with cores to
+# spare overrides it with -e DDS_MAX_THREADS=N.
+ENV DDS_MAX_THREADS=1
 EXPOSE 8006
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
