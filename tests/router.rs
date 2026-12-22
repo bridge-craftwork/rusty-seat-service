@@ -171,7 +171,6 @@ async fn root_answers_with_cors() {
     for absent in ["readsSystems", "cardings", "match", "manualAlerts", "dummyProgress"] {
         assert!(body.get(absent).is_none(), "{absent}");
     }
-    println!("ROOT {body}");
     assert!(
         body["build"].as_str().unwrap().starts_with("rbb "),
         "{body}"
