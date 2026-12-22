@@ -65,6 +65,26 @@ If you need to verify the built image actually runs (rare — `cargo test` cover
 | `DATABASE_PATH` | `./data/rusty-seat-service.db` | SQLite file path |
 | `DASHBOARD_SECRET` | *unset* | Gate for `/dashboard?key=…` and `/deployments?key=…`; unset or empty turns both off (401) |
 
+## ABRA (Thorvald's bridge-robot-arena)
+
+`GET /` also answers ABRA's "Say who you are"
+(https://github.com/ThorvaldAagaard/bridge-robot-arena, docs/SeatRobotApi.md),
+with the query forms ABRA uses (`?eventType=match&...`) answering the same:
+
+- `engine` "Rusty"; `version` is `<seat service> (rbb <engine>)`, so it changes
+  when either does; `build` and `players: true` as before.
+- `playsSystems`: the service's default card (`RBB_CARD`) first, then
+  Brill-GIB-BBO, 21GF-DEFAULT, 21GF-GIB and Standard-Modern-Precision-KK where
+  the bundled pack has them; `defaults.ourSystem` is the default card.
+- Left out: `readsSystems` (we map no opponent system name to a card; the
+  opponents are read from their `meanings`), `cardings` (CardBot has no named
+  carding), `match`, `manualAlerts`, `dummyProgress`, `preferred`.
+
+`/bid?ourSystem=<name>` plays that card (it wins over our own `card` extra);
+a name not in `playsSystems` is a 400 naming the list. `theirSystem` and the
+carding parameters are ignored (we list none, so ABRA does not send them).
+Requests without `ourSystem`, Brill's included, behave as before.
+
 ## Service-specific routes
 
 Add new routes in [`src/routes/`](src/routes/) and wire them up in [`src/main.rs`](src/main.rs).

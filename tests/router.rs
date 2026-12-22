@@ -155,7 +155,23 @@ async fn root_answers_with_cors() {
     // What the host asks of every engine (seat-api §4): the build answering,
     // and the players by seat on every request.
     assert_eq!(body["engine"], "Rusty");
-    assert_eq!(body["version"], body["rbb_version"]);
+    assert_eq!(
+        body["version"],
+        format!("test (rbb {})", body["rbb_version"].as_str().unwrap())
+    );
+    assert_eq!(body["defaults"]["ourSystem"], "21GF-GIB");
+    let plays: Vec<&str> = body["playsSystems"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(plays[0], "21GF-GIB");
+    assert!(plays.contains(&"Brill-GIB-BBO") && plays.contains(&"21GF-DEFAULT"));
+    for absent in ["readsSystems", "cardings", "match", "manualAlerts", "dummyProgress"] {
+        assert!(body.get(absent).is_none(), "{absent}");
+    }
+    println!("ROOT {body}");
     assert!(
         body["build"].as_str().unwrap().starts_with("rbb "),
         "{body}"
@@ -735,4 +751,24 @@ async fn standard_worked_example_bids_to_the_end() {
         meanings.push(line.to_string());
     }
     assert!(auction_over(&ctx), "auction did not end: {ctx}");
+}
+
+/// ABRA's `ourSystem`: a listed name is played, an unlisted one is a 400,
+/// and `theirSystem` is ignored. The `GET /` query forms answer the same.
+#[tokio::test]
+async fn our_system_is_played_or_refused() {
+    let app = router().await;
+    let (_, _, root) = get_json(&app, "/?eventType=match&event=x&partner=a&opponents=b").await;
+    assert_eq!(root["engine"], "Rusty");
+    assert_eq!(root["defaults"]["ourSystem"], "21GF-GIB");
+    let base = s8_bid('N', "");
+    let (st, _, v) = get_json(&app, &format!("{base}&ourSystem=21GF-DEFAULT&theirSystem=SAYC")).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["card"], "21GF-DEFAULT");
+    let (st, _, v) = get_json(&app, &base).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(v["card"], "21GF-GIB");
+    let (st, _, v) = get_json(&app, &format!("{base}&ourSystem=SAYC-Nonsense")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["error"].as_str().unwrap().contains("ourSystem"), "{v}");
 }

@@ -48,7 +48,21 @@ async fn root(State(state): State<SharedState>) -> Json<serde_json::Value> {
         let versions = &state.versions;
         map.insert("service_version".into(), json!(state.version));
         map.insert("engine".into(), json!("Rusty"));
-        map.insert("version".into(), json!(versions.rbb_version));
+        // The service's version and the engine's: either changes the calls.
+        map.insert(
+            "version".into(),
+            json!(format!("{} (rbb {})", state.version, versions.rbb_version)),
+        );
+        // ABRA's "Say who you are": the systems this build plays and the
+        // default. No `readsSystems` (the opponents' card is not chosen
+        // from their system name), `cardings` (CardBot has no named
+        // carding), `match`, `manualAlerts` or `dummyProgress`.
+        let plays = state.bidder.plays_systems();
+        map.insert("playsSystems".into(), json!(plays));
+        map.insert(
+            "defaults".into(),
+            json!({ "ourSystem": state.bidder.default_card() }),
+        );
         map.insert(
             "build".into(),
             json!(format!(
