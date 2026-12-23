@@ -168,7 +168,13 @@ async fn root_answers_with_cors() {
         .collect();
     assert_eq!(plays[0], "21GF-GIB");
     assert!(plays.contains(&"Brill-GIB-BBO") && plays.contains(&"21GF-DEFAULT"));
-    for absent in ["readsSystems", "cardings", "match", "manualAlerts", "dummyProgress"] {
+    for absent in [
+        "readsSystems",
+        "cardings",
+        "match",
+        "manualAlerts",
+        "dummyProgress",
+    ] {
         assert!(body.get(absent).is_none(), "{absent}");
     }
     assert!(
@@ -761,7 +767,11 @@ async fn our_system_is_played_or_refused() {
     assert_eq!(root["engine"], "Rusty");
     assert_eq!(root["defaults"]["ourSystem"], "21GF-GIB");
     let base = s8_bid('N', "");
-    let (st, _, v) = get_json(&app, &format!("{base}&ourSystem=21GF-DEFAULT&theirSystem=SAYC")).await;
+    let (st, _, v) = get_json(
+        &app,
+        &format!("{base}&ourSystem=21GF-DEFAULT&theirSystem=SAYC"),
+    )
+    .await;
     assert_eq!(st, StatusCode::OK, "{v}");
     assert_eq!(v["card"], "21GF-DEFAULT");
     let (st, _, v) = get_json(&app, &base).await;
