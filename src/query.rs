@@ -58,6 +58,10 @@ pub struct BidQuery {
     pub board: Option<String>,
     /// A stock card name, overriding the service's default (our extra, §11).
     pub card: Option<String>,
+    /// ABRA's `ourSystem` (seat-api, "Be told the systems"): one of the
+    /// names `GET /` lists as `playsSystems`; the bidder answers 400 to any
+    /// other. Wins over `card`.
+    pub our_system: Option<String>,
     /// The opponents' announced meanings (§3, §5), one per `ctx` call, `""`
     /// where none was given or it was withheld. All blank when the parameter
     /// is absent (the host sends it only when some entry has text). Empty
@@ -162,6 +166,10 @@ impl BidQuery {
             board: first_of(params, &["board", "dealno"]).map(str::to_string),
             card: params
                 .get("card")
+                .map(|c| c.trim().to_string())
+                .filter(|c| !c.is_empty()),
+            our_system: params
+                .get("ourSystem")
                 .map(|c| c.trim().to_string())
                 .filter(|c| !c.is_empty()),
             // Absent means the host had no text for any call (seat-api §3):

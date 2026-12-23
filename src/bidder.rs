@@ -149,6 +149,27 @@ impl Bidder {
         &self.default_card
     }
 
+    /// The systems `GET /` offers as `playsSystems` (ABRA): the stock cards
+    /// worth choosing for a match that this build bundles, in this order,
+    /// with the service's default first. A request's `ourSystem` must be
+    /// one of them.
+    pub fn plays_systems(&self) -> Vec<String> {
+        const OFFERED: [&str; 4] = [
+            "Brill-GIB-BBO",
+            "21GF-DEFAULT",
+            "21GF-GIB",
+            "Standard-Modern-Precision-KK",
+        ];
+        let stock = Self::stock_cards();
+        let mut out = vec![self.default_card.clone()];
+        for name in OFFERED {
+            if stock.contains(&name) && !out.iter().any(|o| o == name) {
+                out.push(name.to_string());
+            }
+        }
+        out
+    }
+
     /// The stock card names a request may give as `card`.
     pub fn stock_cards() -> Vec<&'static str> {
         rbb_assets::CARDS.iter().map(|(n, _)| *n).collect()
@@ -197,7 +218,19 @@ impl Bidder {
 
     /// The call for `q.seat`. CPU-bound: call it off the async runtime.
     pub fn bid(&self, q: &BidQuery) -> Result<Answer, BidError> {
-        let own = q.card.as_deref().unwrap_or(&self.default_card);
+        if let Some(sys) = q.our_system.as_deref() {
+            if !self.plays_systems().iter().any(|p| p == sys) {
+                return Err(BidError::BadRequest(BadRequest(format!(
+                    "ourSystem: {sys:?} is not one of playsSystems ({})",
+                    self.plays_systems().join(", ")
+                ))));
+            }
+        }
+        let own = q
+            .our_system
+            .as_deref()
+            .or(q.card.as_deref())
+            .unwrap_or(&self.default_card);
         let (ns, ew) = match side(q.seat) {
             0 => (own, self.default_card.as_str()),
             _ => (self.default_card.as_str(), own),
