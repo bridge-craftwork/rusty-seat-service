@@ -539,10 +539,12 @@ async fn preflight_allows_authorization() {
         .contains("authorization"));
 }
 
-/// The card the service plays live (`RBB_CARD` defaults to Brill-GIB-BBO) loads:
+/// The cards the service plays live load (`RBB_CARD` defaults to
+/// Standard-Modern-Precision-KK for the 2026 Brill Cup; Brill-GIB-BBO before):
 /// its JSON comes through the card schema migration (bridge-card 2.0).
 #[test]
 fn brill_card_loads() {
+    Bidder::new("Standard-Modern-Precision-KK").unwrap();
     Bidder::new("Brill-GIB-BBO").unwrap();
     // `RBB_CARD=Brill`: Brill's own default system, for a host that runs it.
     Bidder::new("Brill").unwrap();
