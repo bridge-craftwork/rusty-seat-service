@@ -540,7 +540,8 @@ async fn preflight_allows_authorization() {
 }
 
 /// The cards the service plays live load (`RBB_CARD` defaults to
-/// Standard-Modern-Precision-KK for the 2026 Brill Cup; Brill-GIB-BBO before):
+/// Brill-GIB-BBO; v0.12.10 defaulted to Standard-Modern-Precision-KK for the
+/// 2026 Brill Cup, and a request may still name it):
 /// its JSON comes through the card schema migration (bridge-card 2.0).
 #[test]
 fn brill_card_loads() {
