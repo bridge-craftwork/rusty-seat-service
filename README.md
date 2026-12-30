@@ -74,7 +74,8 @@ with the query forms ABRA uses (`?eventType=match&...`) answering the same:
 - `engine` "Rusty"; `version` is `<seat service> (rbb <engine>)`, so it changes
   when either does; `build` and `players: true` as before.
 - `playsSystems`: the service's default card (`RBB_CARD`, default
-  Standard-Modern-Precision-KK since v0.12.10) first, then
+  Brill-GIB-BBO; Standard-Modern-Precision-KK in v0.12.10 for the 2026
+  Brill Cup) first, then
   Brill-GIB-BBO, 21GF-DEFAULT, 21GF-GIB and Standard-Modern-Precision-KK where
   the bundled pack has them; `defaults.ourSystem` is the default card.
 - Left out: `readsSystems` (we map no opponent system name to a card; the
