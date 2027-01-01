@@ -21,7 +21,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # pack.ref: the pinned pack fetches, its checksums match, it was
+      # checked with the seat's rbb (or pack.ref says why not), and this
+      # engine reads it (the Dockerfiles do the fetch at image build).
+      - name: Fetch and verify the pinned rule pack
+        run: python3 scripts/fetch_pack.py --ref pack.ref --out "$RUNNER_TEMP/pack.json"
       - run: cargo test --workspace
+        env:
+          RBB_PACK_FILE: ${{ runner.temp }}/pack.json
 
   build-and-push:
     needs: test

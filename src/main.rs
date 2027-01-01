@@ -6,7 +6,7 @@ use anyhow::Result;
 use rusty_seat_service::{
     app,
     bidder::{Bidder, Explanations},
-    config, db, observability,
+    config, db, observability, pack,
     version::Versions,
     AppState,
 };
@@ -26,19 +26,32 @@ async fn main() -> Result<()> {
     let warming = Instant::now();
     let card = cfg.rbb_card.clone();
     let explanations: Explanations = cfg.explanations.parse().map_err(anyhow::Error::msg)?;
-    let bidder =
-        tokio::task::spawn_blocking(move || Bidder::with_explanations(&card, explanations))
-            .await??;
+    let pack_path = cfg.rbb_pack.clone();
+    // A runtime pack that does not load stops the start-up (src/pack.rs):
+    // never a silent fall-back to the compiled-in rules.
+    let bidder = tokio::task::spawn_blocking(move || {
+        let loaded = match pack_path {
+            Some(path) => pack::from_file(std::path::Path::new(&path))?,
+            None => pack::compiled_in()?,
+        };
+        Bidder::with_pack(&card, explanations, loaded)
+    })
+    .await??;
+    let pack_info = bidder.pack().clone();
     tracing::info!(
         event = "engine_ready",
         card = %cfg.rbb_card,
+        pack_origin = pack_info.origin.as_str(),
+        pack_id = %pack_info.id,
+        pack_rules_number = pack_info.rules_number,
+        pack_source_commit = %pack_info.source_commit,
         explanations = ?explanations,
         ms = warming.elapsed().as_millis() as u64,
         "rules compiled, default engine made"
     );
 
     // What is running, recorded when it differs from the last start-up.
-    let versions = Versions::from_env(&cfg.rbb_card);
+    let versions = Versions::from_env(&cfg.rbb_card).with_pack(&pack_info);
     match db::deployments::record_if_changed(&db, &versions, chrono::Utc::now()).await? {
         Some(row) => tracing::info!(
             event = "deployment_recorded",

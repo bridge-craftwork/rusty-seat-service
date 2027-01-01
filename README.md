@@ -63,7 +63,17 @@ If you need to verify the built image actually runs (rare — `cargo test` cover
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error` |
 | `LOG_FORMAT` | `json` | `json` for prod, `pretty` for local dev |
 | `DATABASE_PATH` | `./data/rusty-seat-service.db` | SQLite file path |
+| `RBB_PACK` | *unset* | Rule pack snapshot file (see below); unset: the compiled-in pack |
 | `DASHBOARD_SECRET` | *unset* | Gate for `/dashboard?key=…` and `/deployments?key=…`; unset or empty turns both off (401) |
+
+`RBB_PACK` (optional) is a rule pack snapshot file to bid with instead of the
+pack compiled into the binary; the Docker images set it to the pack pinned in
+`pack.ref`. If it is set and the file cannot be used (missing, not a pack, a
+rule language the engine does not read, rules that do not compile) the service
+does not start: it never falls back silently. `/version` reports `pack_id`,
+`pack_rules_number`, `pack_source_commit` and `pack_origin` (`runtime` or
+`compiled-in`). A rules-only release is a change to `pack.ref` and a tag:
+docs/combined-image.md, "Pack-only release".
 
 ## ABRA (Thorvald's bridge-robot-arena)
 

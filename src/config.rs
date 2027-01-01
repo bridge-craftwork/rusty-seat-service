@@ -16,6 +16,10 @@ pub struct Config {
     /// standard, the service's default since v0.12.2, Rick 2026-12-16) or
     /// `brill` (the free text of before, the rollback).
     pub explanations: String,
+    /// A rule pack snapshot to bid with instead of the one compiled in
+    /// (`RBB_PACK=/app/pack/pack.json`); unset or empty: the compiled-in
+    /// pack. A set path that cannot be loaded stops the start-up.
+    pub rbb_pack: Option<String>,
 }
 
 impl Config {
@@ -33,6 +37,10 @@ impl Config {
                 .trim_end_matches('/')
                 .to_string(),
             explanations: env_or("RUSTY_EXPLANATIONS", "standard"),
+            rbb_pack: std::env::var("RBB_PACK")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty()),
         })
     }
 }

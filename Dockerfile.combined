@@ -29,6 +29,13 @@ COPY src/ ./src/
 COPY wwwroot/ ./wwwroot/
 RUN GIT_SHA="${GIT_SHA}" GIT_DESCRIBE="${GIT_DESCRIBE}" cargo build --release
 
+# ---- pack: the pinned rule pack (pack.ref), checked against its sha256 ----
+FROM rust:1-bookworm AS pack
+WORKDIR /app
+COPY pack.ref Cargo.toml ./
+COPY scripts/fetch_pack.py ./scripts/
+RUN python3 scripts/fetch_pack.py --ref pack.ref --out /app/pack/pack.json
+
 # ---- runtime: CardBot's image (ubuntu noble, Python 3.12, onnxruntime) ----
 FROM ${CARDBOT_IMAGE}
 ARG CARDBOT_IMAGE
@@ -47,6 +54,8 @@ RUN mv /app /cardbot \
 
 COPY --from=builder /app/target/release/rusty-seat-service /app/rusty-seat-service
 COPY --from=builder /app/wwwroot /app/wwwroot
+COPY --from=pack /app/pack/pack.json /app/pack/pack.json
+COPY pack.ref /app/pack/pack.ref
 COPY scripts/combined-start.sh /app/combined-start.sh
 
 USER service
@@ -60,6 +69,7 @@ LABEL org.opencontainers.image.source="https://github.com/bridge-craftwork/rusty
       org.opencontainers.image.version="${GIT_DESCRIBE}"
 ENV IMAGE_TAG=${IMAGE_TAG}
 
+ENV RBB_PACK=/app/pack/pack.json
 ENV PORT=8006
 ENV DATABASE_PATH=/data/rusty-seat-service.db
 ENV BEN_URL=http://127.0.0.1:8085

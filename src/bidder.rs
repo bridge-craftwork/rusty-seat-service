@@ -18,6 +18,7 @@ use rbb_engine::meanings::Meanings;
 use rbb_engine::{side, Engine, Regulator, RuleSet};
 use serde::Serialize;
 
+use crate::pack::{self, LoadedPack, PackInfo};
 use crate::query::{ctx_token, BadRequest, BidQuery};
 
 /// Candidates kept in an answer's `candidates`, best first.
@@ -66,6 +67,7 @@ impl std::str::FromStr for Explanations {
 
 pub struct Bidder {
     rules: RuleSet,
+    pack: PackInfo,
     default_card: String,
     explanations: Explanations,
     /// By (North-South card, East-West card).
@@ -122,14 +124,20 @@ impl Bidder {
         default_card: &str,
         explanations: Explanations,
     ) -> anyhow::Result<Self> {
-        let rules = rbb_engine::compile_snapshot(rbb_assets::PACK.1, rbb_assets::PACK.0).map_err(
-            |errors| {
-                let lines: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
-                anyhow!("embedded rules do not compile:\n{}", lines.join("\n"))
-            },
-        )?;
+        let loaded = pack::compiled_in().context("the compiled-in rules")?;
+        Self::with_pack(default_card, explanations, loaded)
+    }
+
+    /// [`Bidder::with_explanations`] bidding with `pack`: the compiled-in
+    /// rules ([`pack::compiled_in`]) or a snapshot file ([`pack::from_file`]).
+    pub fn with_pack(
+        default_card: &str,
+        explanations: Explanations,
+        pack: LoadedPack,
+    ) -> anyhow::Result<Self> {
         let bidder = Bidder {
-            rules,
+            rules: pack.rules,
+            pack: pack.info,
             default_card: default_card.to_string(),
             explanations,
             engines: Mutex::new(HashMap::new()),
@@ -139,6 +147,11 @@ impl Bidder {
             .map_err(|e| anyhow!("RBB_CARD: {e}"))
             .context("making the default engine")?;
         Ok(bidder)
+    }
+
+    /// The rule pack in force and where it came from.
+    pub fn pack(&self) -> &PackInfo {
+        &self.pack
     }
 
     pub fn explanations(&self) -> Explanations {
@@ -160,37 +173,57 @@ impl Bidder {
             "21GF-GIB",
             "Standard-Modern-Precision-KK",
         ];
-        let stock = Self::stock_cards();
+        let stock = self.stock_cards();
         let mut out = vec![self.default_card.clone()];
         for name in OFFERED {
-            if stock.contains(&name) && !out.iter().any(|o| o == name) {
+            if stock.iter().any(|s| s == name) && !out.iter().any(|o| o == name) {
                 out.push(name.to_string());
             }
         }
         out
     }
 
-    /// The stock card names a request may give as `card`.
-    pub fn stock_cards() -> Vec<&'static str> {
-        rbb_assets::CARDS.iter().map(|(n, _)| *n).collect()
+    /// The stock card names a request may give as `card`: the pack's, then
+    /// the compiled-in ones it lacks (as `rbb` lists them).
+    pub fn stock_cards(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.rules.stock_cards.names().map(String::from).collect();
+        for (n, _) in rbb_assets::CARDS {
+            if !names.iter().any(|x| x == n) {
+                names.push(n.to_string());
+            }
+        }
+        names
+    }
+
+    /// A stock card's `.bbsa` and JSON texts: the pack's own first, the
+    /// compiled-in copy for a name the pack lacks (rbb's `stock_card_texts`).
+    fn stock_card_texts(&self, name: &str) -> Option<(Option<String>, Option<String>)> {
+        if let Some(c) = self.rules.stock_cards.get(name) {
+            return Some((c.bbsa.clone(), c.json.clone()));
+        }
+        let (bbsa, json) = (rbb_assets::card(name), rbb_assets::card_json(name));
+        (bbsa.is_some() || json.is_some()).then(|| (bbsa.map(String::from), json.map(String::from)))
     }
 
     fn load_card(&self, name: &str) -> Result<Card, BadRequest> {
         // A stock card that also comes as card JSON plays the JSON, as rbb
         // does (rbb_assets::card_json): it carries what a .bbsa cannot, such
         // as the Brill card's `general.system = brill` and its ranges.
-        if let Some(json) = rbb_assets::card_json(name) {
-            return bridge_card::Card::from_json(&self.rules.vocab, json)
+        let Some((bbsa, json)) = self.stock_card_texts(name) else {
+            return Err(BadRequest(format!(
+                "card: no stock card called {name:?} (stock cards: {})",
+                self.stock_cards().join(", ")
+            )));
+        };
+        if let Some(json) = json {
+            return bridge_card::Card::from_json(&self.rules.vocab, &json)
                 .map(|(card, _)| card)
                 .map_err(|e| BadRequest(format!("card: {name}: {e}")));
         }
-        let Some(text) = rbb_assets::card(name) else {
-            return Err(BadRequest(format!(
-                "card: no stock card called {name:?} (stock cards: {})",
-                Self::stock_cards().join(", ")
-            )));
+        let Some(text) = bbsa else {
+            return Err(BadRequest(format!("card: {name}: no .bbsa text")));
         };
-        bridge_card::bbsa::import(&self.rules.vocab, text, Some(name))
+        bridge_card::bbsa::import(&self.rules.vocab, &text, Some(name))
             .map(|(card, _)| card)
             .map_err(|e| BadRequest(format!("card: {name}: {e}")))
     }

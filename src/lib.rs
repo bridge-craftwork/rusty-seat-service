@@ -16,6 +16,7 @@ pub mod bidder;
 pub mod config;
 pub mod db;
 pub mod observability;
+pub mod pack;
 pub mod query;
 pub mod routes;
 pub mod version;
