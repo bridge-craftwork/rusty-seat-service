@@ -27,6 +27,15 @@ COPY src/ ./src/
 COPY wwwroot/ ./wwwroot/
 RUN GIT_SHA="${GIT_SHA}" GIT_DESCRIBE="${GIT_DESCRIBE}" cargo build --release
 
+# ---- pack: the pinned rule pack (pack.ref), checked against its sha256 ----
+# Fetches only from bridge-craftwork/bridge-common-conventions, by commit; the
+# build fails on a checksum mismatch. Python 3 comes with the rust image.
+FROM rust:1-bookworm AS pack
+WORKDIR /app
+COPY pack.ref ./
+COPY scripts/fetch_pack.py ./scripts/
+RUN python3 scripts/fetch_pack.py --ref pack.ref --out /app/pack/pack.json
+
 # ---- runtime ----
 FROM debian:bookworm-slim
 
@@ -44,6 +53,10 @@ WORKDIR /app
 
 COPY --from=builder /app/target/release/rusty-seat-service /app/rusty-seat-service
 COPY --from=builder /app/wwwroot /app/wwwroot
+# The rules the service bids with (RBB_PACK below): the pack pinned in
+# pack.ref, not the copy compiled in. A pack-only release changes pack.ref.
+COPY --from=pack /app/pack/pack.json /app/pack/pack.json
+COPY pack.ref /app/pack/pack.ref
 
 # What the image is: OCI labels (`docker inspect`), and the tag it was built
 # as for /version (compose sets IMAGE_TAG to the tag it pulls, overriding).
@@ -55,6 +68,7 @@ LABEL org.opencontainers.image.source="https://github.com/bridge-craftwork/rusty
       org.opencontainers.image.version="${GIT_DESCRIBE}"
 ENV IMAGE_TAG=${IMAGE_TAG}
 
+ENV RBB_PACK=/app/pack/pack.json
 ENV PORT=8006
 ENV DATABASE_PATH=/data/rusty-seat-service.db
 EXPOSE 8006

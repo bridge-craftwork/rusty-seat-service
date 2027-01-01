@@ -28,8 +28,19 @@ pub struct Versions {
     pub convention_card_commit: String,
     /// The compiled-in rule pack: `rbb_assets::PACK_ID` (rules number and a
     /// hash of the snapshot) and the pack commit it was synced from.
+    ///
+    /// With a runtime pack (`RBB_PACK`) these name that pack, not the
+    /// compiled-in one, so the fields older readers use stay true.
     pub pack_id: String,
     pub pack_source_commit: String,
+    /// Where the pack came from: `runtime` (a snapshot file, `RBB_PACK`) or
+    /// `compiled-in` (`rbb_assets`). A release whose `rbb_tag` is the same as
+    /// the last one's and whose `pack_origin` is `runtime` with a new
+    /// `pack_id` is a pack-only release. Empty in rows written before the
+    /// field existed.
+    pub pack_origin: String,
+    /// The pack's rules number (0 in rows from before the field).
+    pub pack_rules_number: i64,
     /// The card every seat plays unless a request names another (`RBB_CARD`).
     pub card: String,
     /// The card player, which answers `/lead` and `/play` (BEN, now
@@ -102,11 +113,22 @@ impl Versions {
             convention_card_tag: env!("SEAT_CARD_CRATE_TAG").into(),
             convention_card_commit: env!("SEAT_CARD_CRATE_COMMIT").into(),
             pack_id: rbb_assets::PACK_ID.into(),
-            pack_source_commit: pack_source_commit(rbb_assets::PACK.1),
+            pack_source_commit: crate::pack::source_commit(rbb_assets::PACK.1),
+            pack_origin: crate::pack::PackOrigin::CompiledIn.as_str().into(),
+            pack_rules_number: rbb_assets::PACK_RULES_NUMBER as i64,
             card: card.into(),
             player_image,
             player_version,
         }
+    }
+
+    /// These versions naming `pack` as the rules in force.
+    pub fn with_pack(mut self, pack: &crate::pack::PackInfo) -> Self {
+        self.pack_id = pack.id.clone();
+        self.pack_source_commit = pack.source_commit.clone();
+        self.pack_origin = pack.origin.as_str().into();
+        self.pack_rules_number = pack.rules_number;
+        self
     }
 
     /// From the process environment.
@@ -122,15 +144,6 @@ pub fn image_tag_of(image: &str) -> Option<String> {
     let last = name.rsplit('/').next()?;
     let (_, tag) = last.split_once(':')?;
     (!tag.is_empty()).then(|| tag.to_string())
-}
-
-/// The bridge-common-conventions commit a pack snapshot was synced from
-/// (`source_commit` in pack.json).
-fn pack_source_commit(pack: &str) -> String {
-    serde_json::from_str::<serde_json::Value>(pack)
-        .ok()
-        .and_then(|v| v.get("source_commit")?.as_str().map(str::to_string))
-        .unwrap_or_else(|| "unknown".into())
 }
 
 #[cfg(test)]

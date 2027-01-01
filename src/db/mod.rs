@@ -58,5 +58,23 @@ async fn migrate(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    // Columns added after the table first shipped (an older image's INSERT
+    // names its columns, so it still writes to a table that has them).
+    // Old rows read '' and 0: the pack's origin was not recorded.
+    let have: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('deployments')")
+        .fetch_all(pool)
+        .await?;
+    for (column, ddl) in [
+        ("pack_origin", "TEXT NOT NULL DEFAULT ''"),
+        ("pack_rules_number", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !have.iter().any(|c| c == column) {
+            sqlx::query(&format!(
+                "ALTER TABLE deployments ADD COLUMN {column} {ddl}"
+            ))
+            .execute(pool)
+            .await?;
+        }
+    }
     Ok(())
 }

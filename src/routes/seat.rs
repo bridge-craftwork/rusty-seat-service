@@ -66,8 +66,12 @@ async fn root(State(state): State<SharedState>) -> Json<serde_json::Value> {
         map.insert(
             "build".into(),
             json!(format!(
-                "rbb {} {}, pack {}, seat {}",
-                versions.rbb_tag, versions.rbb_commit, versions.pack_id, versions.git_describe
+                "rbb {} {}, pack {} ({}), seat {}",
+                versions.rbb_tag,
+                versions.rbb_commit,
+                versions.pack_id,
+                versions.pack_origin,
+                versions.git_describe
             )),
         );
         map.insert("players".into(), json!(true));

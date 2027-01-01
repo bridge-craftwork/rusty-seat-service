@@ -1,0 +1,15 @@
+# The rule pack this service's images bid with (docs/combined-image.md,
+# "Pack-only release"). Read by scripts/fetch_pack.py at image build; the
+# build fails if a checksum does not match. Change it in a pull request:
+# that IS a pack-only release once the service is tagged.
+#
+# `commit` is a commit of bridge-common-conventions' `published` branch (the
+# snapshot CI publishes only when every check and .test case passed).
+repo = "bridge-craftwork/bridge-common-conventions"
+commit = "8680e88100612a1766fd710508ea1b4fc046dafa"
+# sha256 of the published pack.json and manifest.json at that commit.
+pack_sha256 = "807a9ae9da6b586bac5aaa9bd7c0e32e5422dded3c540a5a37f017c1dc71d73d"
+manifest_sha256 = "034bc0c9f5d601d47dae8bb62e513d010dc83a41990216abe573b13d0f26ca8a"
+# For the reader: what the manifest says that commit is (checked at build).
+source_commit = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
+rules_number = 74

@@ -52,6 +52,7 @@ configuration for the Brill seat.
 | Env var | Default | What it does |
 |---|---|---|
 | `RBB_CARD` | `Brill-GIB-BBO` | The card every seat plays: Brill playing the GIB-BBO system, as on the Brill dailies (21GF-GIB plus what Brill plays, and GIB-BBO's differences: a partner who never corrects an ambiguous keycard answer). v0.12.10 made it Standard-Modern-Precision-KK for the 2026 Brill Cup (a robot plays its default card there); v0.12.11 restored Brill-GIB-BBO. `Brill` is Brill's own default system, for a host whose Brill robots play it. A request may name another stock card with `card=` (an unknown name is a 400 listing them). |
+| `RBB_PACK` | `/app/pack/pack.json` (set in the image) | The rule pack the service bids with: the snapshot pinned in `pack.ref`, fetched at build. Unset, the service bids with the pack compiled into the binary (what a local `cargo run` does). A file that is missing, not a pack, or in a rule language the engine does not read stops the start-up with the reason; there is no fall-back to the compiled-in rules. See "Pack-only release". |
 | `PORT` | `8006` | The seat service's port. |
 | `LOG_LEVEL` | `info` | `debug` / `info` / `warn` / `error`. |
 | `LOG_FORMAT` | `json` | One JSON line per event on stdout; `pretty` for reading by eye. |
@@ -89,7 +90,12 @@ same way at IMPs and MP.
 
 - `rbb_version`, `rbb_tag`, `rbb_commit`: Rusty (rusty-bidding-bot), which
   makes the calls;
-- `pack_id`: the rule pack compiled in;
+- `pack_id`, `pack_rules_number`, `pack_source_commit`, `pack_origin`: the
+  rule pack in force: its id (rules number and a hash of the text), rules
+  number, the bridge-common-conventions commit it was built from, and where
+  it came from (`runtime`: the file `RBB_PACK` names, which the image sets;
+  `compiled-in`: the copy inside the binary). `rbb_*` is the engine; the
+  rules are `pack_*`;
 - `card`: the card in force (`RBB_CARD`);
 - `player_image`, `player_version`: the card player, e.g.
   `ghcr.io/lorserker/ben-cardbot:0.9.0.8` and `0.9.0.8`;
@@ -98,6 +104,50 @@ same way at IMPs and MP.
 
 `GET /` carries the same fields. `docker inspect` shows the OCI labels
 `org.opencontainers.image.version` and `.revision`.
+
+## Pack-only release
+
+The rules (bridge-common-conventions) are read when the service starts, from
+the file `RBB_PACK` names, so a change to the rules alone reaches Brill with a
+release of this repository and no rusty-bidding-bot release. The engine
+(`rbb-engine`, pinned in `Cargo.toml`) is unchanged; the image's pack is the
+one in `pack.ref`.
+
+1. **Choose the pack.** The pack's CI publishes a snapshot to its `published`
+   branch only when every check and every `.test` case passed. Take a commit
+   of that branch (its head, or an earlier one). Read its `manifest.json`:
+   `rule_language_version` must be one this engine reads
+   (`rbb_engine::LANGUAGE_VERSION`, 12 in rbb v0.33.0; the service refuses
+   to start otherwise), and `checked_with` shows the engine the pack's CI
+   ran. Later packs may use rule features a newer engine adds: if the pack's
+   CI engine is newer than our pin in a way that matters, that is an engine
+   release, not a pack-only one.
+2. **Pin it.** `python3 scripts/fetch_pack.py --pin <published commit>` prints
+   the new `pack.ref` (commit, the sha256 of `pack.json` and `manifest.json`,
+   rules number, source commit). Paste it over `pack.ref`.
+3. **Check it here.** `python3 scripts/fetch_pack.py --out /tmp/pack.json`
+   fetches and verifies it; CI does the same on the pull request and then
+   loads it with `cargo test` (`RBB_PACK_FILE`), which is the
+   "engine reads this pack" check. Locally:
+   `RBB_PACK_FILE=/tmp/pack.json cargo test --test runtime_pack`.
+4. **Pull request, merge.** Title it "Pack: rules N". Nothing else changes, so
+   the diff is `pack.ref` only.
+5. **Tag** `vX.Y.Z` on main (see the repo's release notes for the numbering).
+   The tag builds `:latest-combined`; Thorvald's hosts pull it at 06:15
+   Copenhagen.
+6. **Check it after the hosts pull:** `GET /version` shows `pack_origin:
+   runtime`, the new `pack_id`, `pack_rules_number` and `pack_source_commit`
+   with `rbb_tag` unchanged from the last release. That is what a pack-only
+   release looks like in the deployment history (`/deployments`): a new row
+   with the same `rbb_*` fields and a new `pack_*`.
+
+To go back, tag the previous release again (its image has the previous
+`pack.ref`), or pin the old pack commit and release.
+
+A release that moves the `rbb-*` tags in `Cargo.toml` is an engine release and
+should also re-pin `pack.ref` to a pack checked with that engine; the
+compiled-in pack (whatever rbb's `pack/pack.json` held at that tag) is then
+only the fallback for a build that sets no `RBB_PACK`, such as `cargo run`.
 
 ## Building it yourself
 

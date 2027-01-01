@@ -14,7 +14,7 @@ use crate::version::Versions;
 /// (`ben_image`, `ben_version`; `Versions::player_image` maps to them), so
 /// an older image rolled back to reads and writes the same table.
 const COLUMNS: &str = "git_describe, git_sha, image_tag, rbb_version, rbb_tag, rbb_commit, \
-     convention_card_tag, convention_card_commit, pack_id, pack_source_commit, card, \
+     convention_card_tag, convention_card_commit, pack_id, pack_source_commit, pack_origin, pack_rules_number, card, \
      ben_image, ben_version";
 
 /// A row of the history: when it started (UTC) and the versions.
@@ -55,7 +55,7 @@ pub async fn record_if_changed(
     let v = versions;
     let id = sqlx::query(&format!(
         "INSERT INTO deployments (started_at, {COLUMNS}) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     ))
     .bind(&started_at)
     .bind(&v.git_describe)
@@ -68,6 +68,8 @@ pub async fn record_if_changed(
     .bind(&v.convention_card_commit)
     .bind(&v.pack_id)
     .bind(&v.pack_source_commit)
+    .bind(&v.pack_origin)
+    .bind(v.pack_rules_number)
     .bind(&v.card)
     .bind(&v.player_image)
     .bind(&v.player_version)
