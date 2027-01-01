@@ -172,17 +172,37 @@ fn a_missing_or_malformed_pack_is_refused() {
 async fn deployments_record_the_pack_origin() {
     let path = std::env::temp_dir().join(format!("rusty-seat-pack-mig-{}.db", std::process::id()));
     let _ = std::fs::remove_file(&path);
-    let pool = db::open(path.to_str().unwrap()).await.unwrap();
-    // Drop the new columns to stand for a table from before them.
-    sqlx::query("ALTER TABLE deployments DROP COLUMN pack_origin")
-        .execute(&pool)
+    // A table as the service made it before the pack columns existed.
+    {
+        use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions};
+        let mut conn = SqliteConnectOptions::new()
+            .filename(&path)
+            .create_if_missing(true)
+            .connect()
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE deployments (id INTEGER PRIMARY KEY AUTOINCREMENT, \
+             started_at TEXT NOT NULL, git_describe TEXT NOT NULL, git_sha TEXT NOT NULL, \
+             image_tag TEXT NOT NULL, rbb_version TEXT NOT NULL, rbb_tag TEXT NOT NULL, \
+             rbb_commit TEXT NOT NULL, convention_card_tag TEXT NOT NULL, \
+             convention_card_commit TEXT NOT NULL, pack_id TEXT NOT NULL, \
+             pack_source_commit TEXT NOT NULL, card TEXT NOT NULL, \
+             ben_image TEXT NOT NULL, ben_version TEXT NOT NULL)",
+        )
+        .execute(&mut conn)
         .await
         .unwrap();
-    sqlx::query("ALTER TABLE deployments DROP COLUMN pack_rules_number")
-        .execute(&pool)
+        sqlx::query(
+            "INSERT INTO deployments (started_at, git_describe, git_sha, image_tag, rbb_version, \
+             rbb_tag, rbb_commit, convention_card_tag, convention_card_commit, pack_id, \
+             pack_source_commit, card, ben_image, ben_version) \
+             VALUES ('2026-12-01T00:00:00Z','v0','s','t','0','v0','c','v0','c','1-x','u','Brill','i','v')",
+        )
+        .execute(&mut conn)
         .await
         .unwrap();
-    pool.close().await;
+    }
 
     let pool = db::open(path.to_str().unwrap()).await.unwrap();
     let info = pack::from_text(rbb_assets::PACK.1, "x").unwrap().info;
@@ -194,9 +214,12 @@ async fn deployments_record_the_pack_origin() {
         .unwrap();
     assert!(row.is_some());
     let rows = db::deployments::all(&pool).await.unwrap();
-    assert_eq!(rows[0].versions.pack_origin, "runtime");
+    // The old row reads as unknown; the new one names its pack.
+    assert_eq!(rows[0].versions.pack_origin, "");
+    assert_eq!(rows[0].versions.pack_rules_number, 0);
+    assert_eq!(rows[1].versions.pack_origin, "runtime");
     assert_eq!(
-        rows[0].versions.pack_rules_number,
+        rows[1].versions.pack_rules_number,
         rbb_assets::PACK_RULES_NUMBER as i64
     );
     // The compiled-in pack of the same text is a different deployment.
