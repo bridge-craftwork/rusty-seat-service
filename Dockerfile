@@ -32,7 +32,7 @@ RUN GIT_SHA="${GIT_SHA}" GIT_DESCRIBE="${GIT_DESCRIBE}" cargo build --release
 # build fails on a checksum mismatch. Python 3 comes with the rust image.
 FROM rust:1-bookworm AS pack
 WORKDIR /app
-COPY pack.ref ./
+COPY pack.ref Cargo.toml ./
 COPY scripts/fetch_pack.py ./scripts/
 RUN python3 scripts/fetch_pack.py --ref pack.ref --out /app/pack/pack.json
 
