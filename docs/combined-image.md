@@ -119,9 +119,15 @@ one in `pack.ref`.
    `rule_language_version` must be one this engine reads
    (`rbb_engine::LANGUAGE_VERSION`, 12 in rbb v0.33.0; the service refuses
    to start otherwise), and `checked_with` shows the engine the pack's CI
-   ran. Later packs may use rule features a newer engine adds: if the pack's
-   CI engine is newer than our pin in a way that matters, that is an engine
-   release, not a pack-only one.
+   ran. **The engine must match:** `scripts/fetch_pack.py` (and CI, and the
+   image build) refuse a pack whose `checked_with` rbb version is not the
+   `rbb-engine` tag in `Cargo.toml`, because the pack's `.test` cases passed
+   on that engine only. A pack checked with a newer engine is an engine
+   release, not a pack-only one. The only way past it is explicit:
+   `allow_engine_mismatch = true` with a `mismatch_reason` in `pack.ref`
+   (the current pin uses it: rules 74 is byte-identical to what rbb v0.33.0
+   compiles in, though its CI ran rbb 0.32.0). Prefer re-pinning to a pack
+   checked with our engine.
 2. **Pin it.** `python3 scripts/fetch_pack.py --pin <published commit>` prints
    the new `pack.ref` (commit, the sha256 of `pack.json` and `manifest.json`,
    rules number, source commit). Paste it over `pack.ref`.
@@ -144,7 +150,7 @@ one in `pack.ref`.
 To go back, tag the previous release again (its image has the previous
 `pack.ref`), or pin the old pack commit and release.
 
-A release that moves the `rbb-*` tags in `Cargo.toml` is an engine release and
+Every rbb release (a move of the `rbb-*` tags) also re-pins `pack.ref`. A release that moves the `rbb-*` tags in `Cargo.toml` is an engine release and
 should also re-pin `pack.ref` to a pack checked with that engine; the
 compiled-in pack (whatever rbb's `pack/pack.json` held at that tag) is then
 only the fallback for a build that sets no `RBB_PACK`, such as `cargo run`.

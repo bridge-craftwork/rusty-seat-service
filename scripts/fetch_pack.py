@@ -18,9 +18,41 @@ import argparse
 import hashlib
 import json
 import pathlib
+import re
 import sys
 import tomllib
 import urllib.request
+
+def seat_rbb_tag(cargo_toml: str = "Cargo.toml") -> str:
+    """The rbb tag the seat's engine is pinned to (rbb-engine in Cargo.toml)."""
+    for line in pathlib.Path(cargo_toml).read_text().splitlines():
+        if line.startswith("rbb-engine"):
+            m = re.search(r'tag\s*=\s*"v?([^"]+)"', line)
+            if m:
+                return m.group(1)
+    sys.exit(f"{cargo_toml}: no rbb-engine tag")
+
+
+def check_engine(manifest: dict, ref: dict, cargo_toml: str, allow: bool) -> None:
+    """The pack's CI checked it with an rbb; it must be the seat's engine
+    (`checked_with` is "rbb X.Y.Z (rule language N)"), unless pack.ref says
+    `allow_engine_mismatch` (with `mismatch_reason`) or --allow-engine-mismatch
+    is given for this run."""
+    want = seat_rbb_tag(cargo_toml)
+    m = re.match(r"rbb (\S+)", manifest.get("checked_with", ""))
+    got = m.group(1) if m else None
+    if got == want:
+        return
+    msg = (f"the pack was checked with rbb {got or manifest.get('checked_with')!r}, "
+           f"but the seat's engine is rbb {want} (Cargo.toml)")
+    if ref.get("allow_engine_mismatch") or allow:
+        why = ref.get("mismatch_reason", "(no reason recorded)")
+        print(f"warning: {msg}; allowed by pack.ref/flag: {why}", file=sys.stderr)
+        return
+    sys.exit(f"pack.ref: {msg}. Pin a pack checked with this engine, or accept it "
+             "explicitly: allow_engine_mismatch = true and mismatch_reason = \"...\" "
+             "in pack.ref (or --allow-engine-mismatch for one run).")
+
 
 ALLOWED_REPO = "bridge-craftwork/bridge-common-conventions"
 KEPT = (".bid", ".toml")
@@ -57,6 +89,9 @@ def main():
     ap.add_argument("--ref", default="pack.ref")
     ap.add_argument("--out", default="pack/pack.json")
     ap.add_argument("--pin", metavar="COMMIT")
+    ap.add_argument("--cargo-toml", default="Cargo.toml")
+    ap.add_argument("--allow-engine-mismatch", action="store_true",
+                    help="accept a pack checked with another rbb than the seat's (say why in pack.ref)")
     ap.add_argument("--from-dir", metavar="DIR")
     a = ap.parse_args()
 
@@ -77,6 +112,10 @@ def main():
     manifest = json.loads(manifest_raw)
 
     if a.pin:
+        m = re.match(r"rbb (\S+)", manifest.get("checked_with", ""))
+        if (m.group(1) if m else None) != seat_rbb_tag(a.cargo_toml):
+            print(f"# checked with {manifest.get('checked_with')!r}, not the seat's rbb {seat_rbb_tag(a.cargo_toml)}:\n"
+                  "# add allow_engine_mismatch = true and mismatch_reason = \"...\" below, or pin another pack", file=sys.stderr)
         print(f'repo = "{repo}"\ncommit = "{commit}"')
         print(f'pack_sha256 = "{got["pack_sha256"]}"\nmanifest_sha256 = "{got["manifest_sha256"]}"')
         print(f'source_commit = "{manifest["source_commit"]}"\nrules_number = {manifest["rules_number"]}')
@@ -89,6 +128,7 @@ def main():
     if (manifest["source_commit"], manifest["rules_number"]) != (ref.get("source_commit"), ref.get("rules_number")) and not a.from_dir:
         sys.exit("pack.ref: source_commit / rules_number do not match the fetched manifest")
 
+    check_engine(manifest, ref, a.cargo_toml, a.allow_engine_mismatch)
     text = transform(pack_raw, manifest_raw)
     out = pathlib.Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)

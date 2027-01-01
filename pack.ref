@@ -13,3 +13,10 @@ manifest_sha256 = "034bc0c9f5d601d47dae8bb62e513d010dc83a41990216abe573b13d0f26c
 # For the reader: what the manifest says that commit is (checked at build).
 source_commit = "51e397aafc9d3eeedbd09ddc83fc83233c65090c"
 rules_number = 74
+# This pack's CI checked it with rbb 0.32.0; the seat's engine is v0.33.0
+# (scripts/fetch_pack.py refuses a mismatch unless accepted here). Accepted:
+# these are the rules rbb v0.33.0 itself compiles in (the fetched file is
+# byte-identical to its pack/pack.json), so this PR changes no bid. Remove
+# both lines when the pin moves to a pack checked with the seat's engine.
+allow_engine_mismatch = true
+mismatch_reason = "rules 74 = the pack compiled into rbb v0.33.0 (byte-identical); published before rbb 0.33.0 existed"
