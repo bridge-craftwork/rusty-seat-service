@@ -83,19 +83,31 @@ with the query forms ABRA uses (`?eventType=match&...`) answering the same:
 
 - `engine` "Rusty"; `version` is `<seat service> (rbb <engine>)`, so it changes
   when either does; `build` and `players: true` as before.
-- `playsSystems`: the service's default card (`RBB_CARD`, default
-  Brill-GIB-BBO; Standard-Modern-Precision-KK in v0.12.10 for the 2026
-  Brill Cup) first, then
-  Brill-GIB-BBO, 21GF-DEFAULT, 21GF-GIB and Standard-Modern-Precision-KK where
-  the bundled pack has them; `defaults.ourSystem` is the default card.
-- Left out: `readsSystems` (we map no opponent system name to a card; the
-  opponents are read from their `meanings`), `cardings` (CardBot has no named
-  carding), `match`, `manualAlerts`, `dummyProgress`, `preferred`.
+- `playsSystems`: exactly `["Rusty", "Rusty-21GF", "Rusty-Precision"]`
+  (Seat Robot API §3, Several cards), `defaults.ourSystem` `"Rusty"`. The
+  published names map to the internal stock cards: Rusty = Brill-GIB-BBO,
+  Rusty-21GF = 21GF-DEFAULT, Rusty-Precision = Standard-Modern-Precision-KK.
+  21GF-GIB is no longer offered. `RBB_CARD` still sets the default (shown
+  under its public name; a card with none is listed first as itself).
+- `nearest`: Rusty `["GIB-BBO", "21GF"]`, Rusty-21GF `["21GF", "GIB-BBO"]`,
+  Rusty-Precision `["PRECISION"]`. `genericSystems` (our own extra, not in
+  the spec) tags each card: GIB-BBO, 21GF, PRECISION.
+- Flags, all stated: `players` true, `cc` true; `manualAlerts`,
+  `dummyProgress`, `match`, `carding`, `samples`, `readings` false (not
+  implemented). Left out: `readsSystems`, `cardings` (CardBot has no named
+  carding), `preferred`.
+- `GET /cc?system=<name>` answers that card's `.bbsa` from the bundled pack's
+  stock cards (`text/plain`; the default's when `system` is missing, any
+  case); an unknown name is a 404 with the list. The Brill-GIB-BBO and
+  Precision cards also play from card JSON, which carries more than a `.bbsa`.
 
-`/bid?ourSystem=<name>` plays that card (it wins over our own `card` extra);
-a name not in `playsSystems` is a 400 naming the list. `theirSystem` and the
+`/bid?ourSystem=<name>` plays that card (it wins over our own `card` extra).
+The old internal names (Brill-GIB-BBO, 21GF-DEFAULT, 21GF-GIB,
+Standard-Modern-Precision-KK) are still accepted for compatibility, never
+listed; any other name is a 400 naming the list. `theirSystem` and the
 carding parameters are ignored (we list none, so ABRA does not send them).
-Requests without `ourSystem`, Brill's included, behave as before.
+Requests without `ourSystem`, Brill's included, behave as before. Every
+`/bid` answer carries `explanation` and `alert` (required since 2026-12-29).
 
 ## Service-specific routes
 

@@ -167,14 +167,10 @@ async fn root_answers_with_cors() {
         .map(|v| v.as_str().unwrap())
         .collect();
     assert_eq!(plays[0], "21GF-GIB");
-    assert!(plays.contains(&"Brill-GIB-BBO") && plays.contains(&"21GF-DEFAULT"));
-    for absent in [
-        "readsSystems",
-        "cardings",
-        "match",
-        "manualAlerts",
-        "dummyProgress",
-    ] {
+    // This test's default has no public name: it is listed as itself, then
+    // the published cards (seat-api §3, Several cards).
+    assert_eq!(&plays[1..], ["Rusty", "Rusty-21GF", "Rusty-Precision"]);
+    for absent in ["readsSystems", "cardings"] {
         assert!(body.get(absent).is_none(), "{absent}");
     }
     assert!(
@@ -783,4 +779,144 @@ async fn our_system_is_played_or_refused() {
     let (st, _, v) = get_json(&app, &format!("{base}&ourSystem=SAYC-Nonsense")).await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert!(v["error"].as_str().unwrap().contains("ourSystem"), "{v}");
+}
+
+/// The service as it runs: the default card is Rusty's own, Brill-GIB-BBO.
+async fn default_router() -> Router {
+    static BIDDER: OnceLock<Arc<Bidder>> = OnceLock::new();
+    let b = BIDDER
+        .get_or_init(|| Arc::new(Bidder::new("Brill-GIB-BBO").unwrap()))
+        .clone();
+    router_with(db_path("default"), b).await
+}
+
+/// GET `uri`: status, content type and the text of the body.
+async fn get_text(app: &Router, uri: &str) -> (StatusCode, Option<String>, String) {
+    let res = app
+        .clone()
+        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = res.status();
+    let ct = res
+        .headers()
+        .get("content-type")
+        .map(|v| v.to_str().unwrap().to_string());
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, ct, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// `GET /` under the Seat Robot API rules for several cards: the three
+/// published names, the default, nearest, generic systems, every flag stated.
+#[tokio::test]
+async fn root_lists_the_published_cards_and_states_every_flag() {
+    let app = default_router().await;
+    let (st, _, body) = get_json(&app, "/").await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        body["playsSystems"],
+        json!(["Rusty", "Rusty-21GF", "Rusty-Precision"])
+    );
+    assert_eq!(body["defaults"], json!({ "ourSystem": "Rusty" }));
+    assert_eq!(
+        body["nearest"],
+        json!({
+            "Rusty": ["GIB-BBO", "21GF"],
+            "Rusty-21GF": ["21GF", "GIB-BBO"],
+            "Rusty-Precision": ["PRECISION"],
+        })
+    );
+    assert_eq!(
+        body["genericSystems"],
+        json!({
+            "Rusty": "GIB-BBO",
+            "Rusty-21GF": "21GF",
+            "Rusty-Precision": "PRECISION",
+        })
+    );
+    for (flag, on) in [
+        ("players", true),
+        ("cc", true),
+        ("manualAlerts", false),
+        ("dummyProgress", false),
+        ("match", false),
+        ("carding", false),
+        ("samples", false),
+        ("readings", false),
+    ] {
+        assert_eq!(body[flag], json!(on), "{flag}");
+    }
+    // Internal names are not published.
+    let text = body["playsSystems"].to_string();
+    assert!(
+        !text.contains("21GF-GIB") && !text.contains("Brill-GIB-BBO"),
+        "{text}"
+    );
+    // The session form answers the same.
+    let (_, _, again) = get_json(
+        &app,
+        "/?eventType=daily&event=x&partner=Brill&opponents=Brill",
+    )
+    .await;
+    assert_eq!(again["playsSystems"], body["playsSystems"]);
+}
+
+/// `GET /cc?system=` serves each published card as a `.bbsa`; the default
+/// when `system` is missing; 404 with the names for an unknown one.
+#[tokio::test]
+async fn cc_serves_each_card_and_404s_an_unknown_one() {
+    let app = default_router().await;
+    for name in ["Rusty", "Rusty-21GF", "rusty-precision"] {
+        let (st, ct, text) = get_text(&app, &format!("/cc?system={name}")).await;
+        assert_eq!(st, StatusCode::OK, "{name}");
+        assert!(ct.unwrap().starts_with("text/plain"), "{name}");
+        assert!(
+            text.starts_with("System type = "),
+            "{name}: {}",
+            &text[..40.min(text.len())]
+        );
+        assert!(text.contains("Opponent type = "), "{name}");
+    }
+    let (_, _, default) = get_text(&app, "/cc").await;
+    let (_, _, rusty) = get_text(&app, "/cc?system=Rusty").await;
+    assert_eq!(default, rusty);
+    let (_, _, gen21) = get_text(&app, "/cc?system=Rusty-21GF").await;
+    assert_ne!(gen21, rusty);
+    let (st, _, v) = get_json(&app, "/cc?system=Nonsense").await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let err = v["error"].as_str().unwrap();
+    assert!(err.contains("Rusty-Precision"), "{err}");
+}
+
+/// Published names are played; the old internal names still work but are
+/// not listed; an unknown name is a 400.
+#[tokio::test]
+async fn our_system_takes_published_and_old_names() {
+    let app = default_router().await;
+    let base = s8_bid('N', "");
+    for (asked, played) in [
+        ("Rusty", "Brill-GIB-BBO"),
+        ("Rusty-21GF", "21GF-DEFAULT"),
+        ("Rusty-Precision", "Standard-Modern-Precision-KK"),
+        ("rusty-21gf", "21GF-DEFAULT"),
+        ("Brill-GIB-BBO", "Brill-GIB-BBO"),
+        ("21GF-DEFAULT", "21GF-DEFAULT"),
+        ("21GF-GIB", "21GF-GIB"),
+        (
+            "Standard-Modern-Precision-KK",
+            "Standard-Modern-Precision-KK",
+        ),
+    ] {
+        let (st, _, v) = get_json(&app, &format!("{base}&ourSystem={asked}")).await;
+        assert_eq!(st, StatusCode::OK, "{asked}: {v}");
+        assert_eq!(v["card"], played, "{asked}");
+        // Required on every call since 2026-12-29 (seat-api §5).
+        assert!(
+            v["explanation"].is_string() && v["alert"].is_boolean(),
+            "{asked}: {v}"
+        );
+    }
+    let (st, _, v) = get_json(&app, &format!("{base}&ourSystem=SAYC")).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(v["error"].as_str().unwrap().contains("Rusty-21GF"), "{v}");
 }

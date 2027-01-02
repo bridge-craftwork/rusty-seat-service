@@ -13,7 +13,7 @@ use axum::{
 use bridge_types::ScoringMethod;
 use serde_json::json;
 
-use crate::bidder::{Answer, BidError};
+use crate::bidder::{Answer, BidError, PUBLIC_CARDS};
 use crate::observability::events::record_event;
 use crate::query::{parse_matchtype, BidQuery, Params};
 use crate::SharedState;
@@ -22,6 +22,7 @@ pub fn router() -> Router<SharedState> {
     Router::new()
         .route("/", get(root))
         .route("/bid", get(bid))
+        .route("/cc", get(cc))
         .route("/lead", get(lead))
         .route("/play", get(play))
 }
@@ -53,16 +54,39 @@ async fn root(State(state): State<SharedState>) -> Json<serde_json::Value> {
             "version".into(),
             json!(format!("{} (rbb {})", state.version, versions.rbb_version)),
         );
-        // ABRA's "Say who you are": the systems this build plays and the
-        // default. No `readsSystems` (the opponents' card is not chosen
-        // from their system name), `cardings` (CardBot has no named
-        // carding), `match`, `manualAlerts` or `dummyProgress`.
+        // ABRA's "Say who you are" (seat-api §3, §4): the published cards
+        // we can be entered with, their generic systems and nearest cards,
+        // and every flag stated. No `readsSystems` (the opponents' card is
+        // not chosen from their system name) or `cardings` (CardBot has no
+        // named carding).
         let plays = state.bidder.plays_systems();
+        let mut generic = serde_json::Map::new();
+        let mut nearest = serde_json::Map::new();
+        for pc in PUBLIC_CARDS {
+            if plays.iter().any(|p| p == pc.public) {
+                generic.insert(pc.public.into(), json!(pc.generic));
+                nearest.insert(pc.public.into(), json!(pc.nearest));
+            }
+        }
         map.insert("playsSystems".into(), json!(plays));
+        map.insert("genericSystems".into(), json!(generic));
+        map.insert("nearest".into(), json!(nearest));
         map.insert(
             "defaults".into(),
-            json!({ "ourSystem": state.bidder.default_card() }),
+            json!({ "ourSystem": state.bidder.default_system() }),
         );
+        // Each part of the API we do not offer is stated false (§4).
+        map.insert("cc".into(), json!(true));
+        for off in [
+            "manualAlerts",
+            "dummyProgress",
+            "match",
+            "carding",
+            "samples",
+            "readings",
+        ] {
+            map.insert(off.into(), json!(false));
+        }
         map.insert(
             "build".into(),
             json!(format!(
@@ -77,6 +101,27 @@ async fn root(State(state): State<SharedState>) -> Json<serde_json::Value> {
         map.insert("players".into(), json!(true));
     }
     Json(v)
+}
+
+/// `GET /cc?system=<name>` (§4): the card behind a listed name as a `.bbsa`
+/// file; the default's when `system` is missing; 404 with the names for one
+/// we do not play.
+async fn cc(State(state): State<SharedState>, Query(params): Query<Params>) -> Response {
+    let name = params
+        .get("system")
+        .cloned()
+        .unwrap_or_else(|| state.bidder.default_system());
+    match state.bidder.card_bbsa(&name) {
+        Some(text) => ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response(),
+        None => ApiError(
+            StatusCode::NOT_FOUND,
+            format!(
+                "system: no card called {name:?} (playsSystems: {})",
+                state.bidder.plays_systems().join(", ")
+            ),
+        )
+        .into_response(),
+    }
 }
 
 async fn bid(
