@@ -65,6 +65,55 @@ impl std::str::FromStr for Explanations {
     }
 }
 
+/// A published card of ours (seat-api §3, Names) and what it is behind.
+pub struct PublicCard {
+    /// The name `GET /` lists and `/cc` serves.
+    pub public: &'static str,
+    /// The stock card that plays it.
+    pub internal: &'static str,
+    /// The generic system it belongs to (§3, Several cards).
+    pub generic: &'static str,
+    /// The published cards most like it, best first (§3, Names).
+    pub nearest: &'static [&'static str],
+}
+
+/// Rusty's cards, the default first. Rick's table row for Rusty lists one
+/// card; these are the ones we ask to be entered with.
+pub const PUBLIC_CARDS: [PublicCard; 3] = [
+    PublicCard {
+        public: "Rusty",
+        internal: "Brill-GIB-BBO",
+        generic: "GIB-BBO",
+        nearest: &["GIB-BBO", "21GF"],
+    },
+    PublicCard {
+        public: "Rusty-21GF",
+        internal: "21GF-DEFAULT",
+        generic: "21GF",
+        nearest: &["21GF", "GIB-BBO"],
+    },
+    PublicCard {
+        public: "Rusty-Precision",
+        internal: "Standard-Modern-Precision-KK",
+        generic: "PRECISION",
+        nearest: &["PRECISION"],
+    },
+];
+
+/// Internal names a request's `ourSystem` may still carry: what `GET /`
+/// listed before the published names. Accepted, never listed.
+const LEGACY_SYSTEMS: [&str; 4] = [
+    "Brill-GIB-BBO",
+    "21GF-DEFAULT",
+    "21GF-GIB",
+    "Standard-Modern-Precision-KK",
+];
+
+/// The published card behind an internal stock card name.
+pub fn public_card_for_internal(internal: &str) -> Option<&'static PublicCard> {
+    PUBLIC_CARDS.iter().find(|pc| pc.internal == internal)
+}
+
 pub struct Bidder {
     rules: RuleSet,
     pack: PackInfo,
@@ -162,25 +211,58 @@ impl Bidder {
         &self.default_card
     }
 
-    /// The systems `GET /` offers as `playsSystems` (ABRA): the stock cards
-    /// worth choosing for a match that this build bundles, in this order,
-    /// with the service's default first. A request's `ourSystem` must be
-    /// one of them.
+    /// The cards `GET /` lists as `playsSystems` (seat-api §3, Several
+    /// cards): the published names, [`PUBLIC_CARDS`], each whose internal
+    /// stock card this build bundles, the public name of the service's
+    /// default first. The internal names are not published and not listed.
+    /// A default card with no public name (an `RBB_CARD` override) is
+    /// listed first under its own name, so the list still says what is
+    /// played when nobody chooses.
     pub fn plays_systems(&self) -> Vec<String> {
-        const OFFERED: [&str; 4] = [
-            "Brill-GIB-BBO",
-            "21GF-DEFAULT",
-            "21GF-GIB",
-            "Standard-Modern-Precision-KK",
-        ];
         let stock = self.stock_cards();
-        let mut out = vec![self.default_card.clone()];
-        for name in OFFERED {
-            if stock.iter().any(|s| s == name) && !out.iter().any(|o| o == name) {
-                out.push(name.to_string());
+        let mut out = vec![self.default_system()];
+        for pc in PUBLIC_CARDS {
+            if stock.iter().any(|s| s == pc.internal) && !out.iter().any(|o| o == pc.public) {
+                out.push(pc.public.to_string());
             }
         }
         out
+    }
+
+    /// `defaults.ourSystem`: the public name of the default card, or its
+    /// own name when it has none.
+    pub fn default_system(&self) -> String {
+        public_card_for_internal(&self.default_card)
+            .map(|pc| pc.public.to_string())
+            .unwrap_or_else(|| self.default_card.clone())
+    }
+
+    /// The internal stock card a request's `ourSystem` names: a listed name
+    /// (any case), or, for compatibility, an old internal name that was
+    /// listed before the published names (`Brill-GIB-BBO`, `21GF-DEFAULT`,
+    /// `21GF-GIB`, `Standard-Modern-Precision-KK`). `None` when it is
+    /// neither.
+    pub fn resolve_system(&self, name: &str) -> Option<String> {
+        if name.eq_ignore_ascii_case(&self.default_system()) {
+            return Some(self.default_card.clone());
+        }
+        if let Some(pc) = PUBLIC_CARDS
+            .iter()
+            .find(|pc| pc.public.eq_ignore_ascii_case(name))
+        {
+            return Some(pc.internal.to_string());
+        }
+        LEGACY_SYSTEMS
+            .iter()
+            .find(|l| **l == name)
+            .map(|l| l.to_string())
+    }
+
+    /// The card `GET /cc?system=` answers: the `.bbsa` of the stock card
+    /// behind a listed name (`None` for a name we do not play).
+    pub fn card_bbsa(&self, name: &str) -> Option<String> {
+        let internal = self.resolve_system(name)?;
+        self.stock_card_texts(&internal)?.0
     }
 
     /// The stock card names a request may give as `card`: the pack's, then
@@ -251,16 +333,19 @@ impl Bidder {
 
     /// The call for `q.seat`. CPU-bound: call it off the async runtime.
     pub fn bid(&self, q: &BidQuery) -> Result<Answer, BidError> {
-        if let Some(sys) = q.our_system.as_deref() {
-            if !self.plays_systems().iter().any(|p| p == sys) {
-                return Err(BidError::BadRequest(BadRequest(format!(
-                    "ourSystem: {sys:?} is not one of playsSystems ({})",
-                    self.plays_systems().join(", ")
-                ))));
-            }
-        }
-        let own = q
-            .our_system
+        let own_system = match q.our_system.as_deref() {
+            Some(sys) => match self.resolve_system(sys) {
+                Some(internal) => Some(internal),
+                None => {
+                    return Err(BidError::BadRequest(BadRequest(format!(
+                        "ourSystem: {sys:?} is not one of playsSystems ({})",
+                        self.plays_systems().join(", ")
+                    ))));
+                }
+            },
+            None => None,
+        };
+        let own = own_system
             .as_deref()
             .or(q.card.as_deref())
             .unwrap_or(&self.default_card);
